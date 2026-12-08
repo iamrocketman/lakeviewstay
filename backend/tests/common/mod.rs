@@ -55,6 +55,7 @@ pub fn stay(property_id: Uuid, check_in: &str, check_out: &str) -> NewBooking {
         guest_phone: "+8801700000000".into(),
         guest_message: None,
         internal_notes: None,
+        guest_id: None,
     }
 }
 

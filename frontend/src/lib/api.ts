@@ -14,6 +14,8 @@ export type AmenityDto = Schemas["AmenityDto"];
 export type ReviewDto = Schemas["ReviewDto"];
 
 export const SESSION_COOKIE = "lakeviewstay_session";
+/** Guest (customer) account session cookie — separate from the admin one. */
+export const GUEST_COOKIE = "lakeviewstay_guest";
 
 function base() {
   return (process.env.API_INTERNAL_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
@@ -28,12 +30,13 @@ export class ApiError extends Error {
   }
 }
 
-/** GET a JSON resource from the API. `auth` forwards the admin session cookie. */
-export async function apiGet<T>(path: string, opts: { auth?: boolean } = {}): Promise<T> {
+/** GET a JSON resource from the API. `auth` forwards the admin session cookie, `guest` the guest one. */
+export async function apiGet<T>(path: string, opts: { auth?: boolean; guest?: boolean } = {}): Promise<T> {
   const headers: Record<string, string> = { accept: "application/json" };
-  if (opts.auth) {
-    const c = (await cookies()).get(SESSION_COOKIE);
-    if (c) headers.cookie = `${SESSION_COOKIE}=${c.value}`;
+  const name = opts.auth ? SESSION_COOKIE : opts.guest ? GUEST_COOKIE : null;
+  if (name) {
+    const c = (await cookies()).get(name);
+    if (c) headers.cookie = `${name}=${c.value}`;
   }
   const res = await fetch(`${base()}${path}`, { headers, cache: "no-store" });
   if (!res.ok) {
@@ -47,7 +50,7 @@ export async function apiGet<T>(path: string, opts: { auth?: boolean } = {}): Pr
 }
 
 /** Like apiGet but returns null on 404. */
-export async function apiGetOrNull<T>(path: string, opts: { auth?: boolean } = {}): Promise<T | null> {
+export async function apiGetOrNull<T>(path: string, opts: { auth?: boolean; guest?: boolean } = {}): Promise<T | null> {
   try {
     return await apiGet<T>(path, opts);
   } catch (e) {

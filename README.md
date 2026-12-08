@@ -12,11 +12,19 @@
 |---|---|
 | ![Apartment list with filters](docs/screenshots/properties.png) | ![Apartment details page](docs/screenshots/property.png) |
 
+**Guest accounts**: customers sign up with their email, then see every booking, its dates and the stay details
+
+| My account | Booking details |
+|---|---|
+| ![Guest account with upcoming and past stays](docs/screenshots/account.png) | ![Booking details with dates, address, map and price](docs/screenshots/account-booking.png) |
+
+![Create an account](docs/screenshots/account-signup.png)
+
 **Owner sign-in** (the admin dashboard is behind this login)
 
 ![Owner sign-in page](docs/screenshots/admin-login.png)
 
-*Screenshots are from local development. Floretta Apartments (Sector 10) has real photos and its address; the other listing is still a placeholder.*
+*Screenshots are from local development. Floretta Apartments (Sector 10) has real photos and its address; the other listing is still a placeholder. The account screenshots use sample bookings.*
 
 ```
 backend/    Rust API: Axum, Tokio, SQLx (PostgreSQL), Argon2, tower-http, tracing, utoipa
@@ -59,6 +67,16 @@ Tests prove this against a real PostgreSQL. In `backend/tests/booking.rs`, 20 co
 - **Export:** each property has a secret `…/api/ical/{token}.ics` URL to paste into Airbnb → *Import calendar*. It lists confirmed and completed direct bookings and manual blocks only, with no guest details. The token can be rotated.
 - **Overlap warnings:** if an imported Airbnb reservation overlaps a confirmed direct booking, it is flagged in the sync result, on the booking page and in the logs.
 - **Not real-time.** iCal is polling on both sides: we import every 30 minutes, and Airbnb refreshes its imports on its own schedule, typically every few hours. A short double-booking window between platforms is therefore possible. Confirm requests promptly. Airbnb offers no real-time API to individual hosts.
+
+### Guest accounts
+
+- Customers create an account with name, email, optional phone and a password (at least 10 characters). They must click the link in a **verification email** before they can sign in. Password reset works by emailed link (valid 1 hour, single use) and signs the account out everywhere.
+- **My account** (`/account`) lists upcoming stays and past or cancelled ones. Each booking page shows the dates with check-in and check-out times, nights and guests, the price breakdown, payment status, house rules, the location and contact options. A private street address and map pin appear only once the booking is confirmed.
+- Bookings show up if they were made while signed in **or** with the same email before the account existed. Because sign-in needs a verified email, registering someone else's address never reveals their bookings.
+- Guests can **withdraw a pending request** themselves. Confirmed bookings still go through the owner. The guest and the owner's notification address are emailed, and the action is in the audit log.
+- **Faster booking:** when signed in, the booking form fills in name and phone, books under the account email, and links the request to the account.
+- Guest accounts are completely separate from owner and staff accounts: their own tables (`guests`, `guest_sessions`, `guest_tokens`), their own `lakeviewstay_guest` cookie, and routes under `/api/account/*`. A guest session is rejected by every admin route.
+- **Email is required in production** for sign-up and password reset (set `RESEND_API_KEY` and `EMAIL_FROM`). In local development (`COOKIE_SECURE=false`) with email unset, each email's text, including the link, is written to the API log instead.
 
 ### Security
 
@@ -199,6 +217,7 @@ Health check: `GET /healthz` returns `{"status":"ok","database":true}`.
   - Listings with date, guest, bedroom and amenity filters, "only available", and sorting.
   - Property pages: gallery with lightbox, details, amenities, rules, map, reviews, a live availability calendar, a booking widget with a price breakdown, WhatsApp contact, `Apartment` JSON-LD, Open Graph and canonical URLs.
   - Booking-status lookup; sitemap, robots and 404 pages.
+- **Guest accounts:** sign-up with email verification, sign-in, forgot and reset password, profile and password settings, a list of their bookings with full stay details, withdrawing pending requests, and auto-filled booking for signed-in guests.
 - **Booking:**
   - Request flow with server-side validation and a 409 with refreshed availability on conflicts.
   - Email to guest and admin (optional).

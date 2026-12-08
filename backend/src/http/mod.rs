@@ -2,6 +2,7 @@
 
 pub mod admin_bookings;
 pub mod admin_misc;
+pub mod account;
 pub mod admin_properties;
 pub mod auth_routes;
 pub mod dto;
@@ -31,6 +32,8 @@ use crate::state::AppState;
         public::health, public::settings, public::list_properties, public::get_property, public::get_availability, public::get_quote,
         public::amenities, public::reviews, public::request_booking, public::lookup_booking, public::ical_export, public::image,
         auth_routes::login, auth_routes::logout, auth_routes::me, auth_routes::change_password,
+        account::signup, account::verify, account::resend, account::login, account::logout, account::forgot, account::reset,
+        account::me, account::update_me, account::change_password, account::bookings, account::booking_detail, account::cancel_booking,
         admin_misc::dashboard, admin_misc::get_settings, admin_misc::put_settings, admin_misc::list_reviews, admin_misc::create_review,
         admin_misc::update_review, admin_misc::delete_review, admin_misc::audit_logs, admin_misc::list_users, admin_misc::create_user, admin_misc::update_user,
         admin_bookings::list, admin_bookings::detail, admin_bookings::create, admin_bookings::confirm, admin_bookings::cancel, admin_bookings::complete,
@@ -45,6 +48,7 @@ use crate::state::AppState;
         (name = "public", description = "Guest-facing endpoints"),
         (name = "calendar", description = "iCal export"),
         (name = "auth", description = "Administrator sessions (HttpOnly cookie)"),
+        (name = "account", description = "Guest accounts and their own bookings (HttpOnly guest cookie)"),
         (name = "admin", description = "Requires an administrator session"),
         (name = "system")
     )
@@ -77,6 +81,21 @@ pub fn router(state: AppState) -> Router {
         .route("/api/auth/logout", post(auth_routes::logout))
         .route("/api/auth/me", get(auth_routes::me))
         .route("/api/auth/password", post(auth_routes::change_password));
+
+    let account = Router::new()
+        .route("/api/account/signup", post(account::signup))
+        .route("/api/account/verify", post(account::verify))
+        .route("/api/account/resend", post(account::resend))
+        .route("/api/account/login", post(account::login))
+        .route("/api/account/logout", post(account::logout))
+        .route("/api/account/forgot", post(account::forgot))
+        .route("/api/account/reset", post(account::reset))
+        .route("/api/account/me", get(account::me).patch(account::update_me))
+        .route("/api/account/password", post(account::change_password))
+        .route("/api/account/bookings", get(account::bookings))
+        .route("/api/account/bookings/{reference}", get(account::booking_detail))
+        .route("/api/account/bookings/{reference}/cancel", post(account::cancel_booking))
+        .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("no-store")));
 
     use admin_bookings as b;
     use admin_misc as m;
@@ -127,6 +146,7 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(public::health))
         .merge(public)
         .merge(auth)
+        .merge(account)
         .merge(admin)
         .layer(middleware::from_fn_with_state(state.clone(), crate::security::csrf_origin_check))
         .layer(DefaultBodyLimit::max(256 * 1024))

@@ -9,6 +9,503 @@
     "version": "1.0.0"
   },
   "paths": {
+    "/api/account/bookings": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "The signed-in guest's bookings, soonest check-in first.",
+        "operationId": "account_get_bookings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GuestBookingSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/bookings/{reference}": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "One of the signed-in guest's bookings, with stay details.",
+        "operationId": "account_get_booking",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBookingDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/bookings/{reference}/cancel": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Withdraw a PENDING request. Confirmed bookings must be cancelled by the host.",
+        "operationId": "account_post_bookings_cancel",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBookingDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_CANCELLABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/forgot": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Email a password-reset link (same answer whether or not the account exists).",
+        "operationId": "account_post_forgot",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/login": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Sign in. Sets an HttpOnly guest session cookie (30 days).",
+        "operationId": "account_post_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestLoginBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestUser"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "EMAIL_NOT_VERIFIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/logout": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "account_post_logout",
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/account/me": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "account_get_me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestUser"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "account_patch_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestUser"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/password": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Change password; signs out all other sessions.",
+        "operationId": "account_post_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestPasswordBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/resend": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Send a new verification link (same answer whether or not the account exists).",
+        "operationId": "account_post_resend",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/reset": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Set a new password from a reset link. Signs out every other session, then signs in.",
+        "operationId": "account_post_reset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/signup": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Create an account. Always answers the same way (no account enumeration); the email holds\nthe verification link (or, for an existing verified account, a sign-in reminder).",
+        "operationId": "account_post_signup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/account/verify": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Confirm the email address from the link, and sign in.",
+        "operationId": "account_post_verify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestUser"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/amenities": {
       "get": {
         "tags": [
@@ -3029,6 +3526,17 @@
           }
         }
       },
+      "EmailBody": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "required": [
@@ -3053,6 +3561,237 @@
             ]
           },
           "message": {
+            "type": "string"
+          }
+        }
+      },
+      "GuestBookingDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/GuestBookingSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "guestName",
+              "guestPhone",
+              "nightlyRate",
+              "subtotal",
+              "cleaningFee",
+              "checkInTime",
+              "checkOutTime",
+              "houseRules",
+              "location",
+              "addressAfterConfirmation"
+            ],
+            "properties": {
+              "address": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Street address — only once the booking is confirmed"
+              },
+              "addressAfterConfirmation": {
+                "type": "boolean",
+                "description": "True while a private street address is being held back until confirmation"
+              },
+              "cancelReason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cancelledAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "checkInTime": {
+                "type": "string"
+              },
+              "checkOutTime": {
+                "type": "string"
+              },
+              "cleaningFee": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "confirmedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "guestMessage": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "guestName": {
+                "type": "string"
+              },
+              "guestPhone": {
+                "type": "string"
+              },
+              "houseRules": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "latitude": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double"
+              },
+              "location": {
+                "type": "string",
+                "description": "Public area description (e.g. \"Uttara, Dhaka\")"
+              },
+              "longitude": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double"
+              },
+              "nightlyRate": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "subtotal": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ]
+      },
+      "GuestBookingSummary": {
+        "type": "object",
+        "required": [
+          "reference",
+          "status",
+          "paymentStatus",
+          "propertyName",
+          "propertySlug",
+          "checkIn",
+          "checkOut",
+          "nights",
+          "guests",
+          "totalAmount",
+          "currency",
+          "createdAt"
+        ],
+        "properties": {
+          "checkIn": {
+            "type": "string",
+            "format": "date"
+          },
+          "checkOut": {
+            "type": "string",
+            "format": "date"
+          },
+          "coverImageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "guests": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nights": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "paymentStatus": {
+            "type": "string"
+          },
+          "propertyName": {
+            "type": "string"
+          },
+          "propertySlug": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "PENDING | CONFIRMED | CANCELLED | COMPLETED"
+          },
+          "totalAmount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "GuestLoginBody": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "GuestPasswordBody": {
+        "type": "object",
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "newPassword": {
+            "type": "string"
+          }
+        }
+      },
+      "GuestUser": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "name",
+          "phone"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
             "type": "string"
           }
         }
@@ -3150,6 +3889,17 @@
             "type": "string"
           },
           "reference": {
+            "type": "string"
+          }
+        }
+      },
+      "MessageDto": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
             "type": "string"
           }
         }
@@ -3395,6 +4145,23 @@
           "total": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ProfileBody": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -3893,6 +4660,21 @@
           }
         }
       },
+      "ResetBody": {
+        "type": "object",
+        "required": [
+          "token",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
       "ReviewBody": {
         "type": "object",
         "required": [
@@ -4022,6 +4804,31 @@
           }
         }
       },
+      "SignupBody": {
+        "type": "object",
+        "required": [
+          "name",
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "SyncLogDto": {
         "type": "object",
         "required": [
@@ -4122,6 +4929,17 @@
           }
         }
       },
+      "TokenBody": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        }
+      },
       "UserBody": {
         "type": "object",
         "required": [
@@ -4216,6 +5034,10 @@
     {
       "name": "auth",
       "description": "Administrator sessions (HttpOnly cookie)"
+    },
+    {
+      "name": "account",
+      "description": "Guest accounts and their own bookings (HttpOnly guest cookie)"
     },
     {
       "name": "admin",

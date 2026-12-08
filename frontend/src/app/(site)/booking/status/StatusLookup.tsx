@@ -6,16 +6,9 @@ import { Loader2, Search } from "lucide-react";
 import { api, ClientApiError, type Schemas } from "@/lib/client";
 import { formatDate } from "@/lib/dates";
 import { formatBDT } from "@/lib/pricing";
+import { BOOKING_STATUS as STATUS, PAYMENT_STATUS as PAYMENT } from "@/lib/booking-status";
 
 type Status = Schemas["BookingStatusDto"];
-
-const STATUS: Record<string, { label: string; cls: string; text: string }> = {
-  PENDING: { label: "Pending", cls: "bg-amber-100 text-amber-900", text: "We have your request and will contact you to confirm. Your dates are not reserved until confirmed." },
-  CONFIRMED: { label: "Confirmed", cls: "bg-emerald-100 text-emerald-900", text: "Your stay is confirmed. We'll share arrival details before check-in." },
-  CANCELLED: { label: "Cancelled", cls: "bg-brand-soft text-brand-dark", text: "This booking was cancelled. Contact us if you have questions." },
-  COMPLETED: { label: "Completed", cls: "bg-ivory-deep text-charcoal", text: "Thank you for staying with us!" },
-};
-const PAYMENT: Record<string, string> = { UNPAID: "Not paid yet", PARTIALLY_PAID: "Partially paid", PAID: "Paid", REFUNDED: "Refunded" };
 
 export function StatusLookup() {
   const [result, setResult] = useState<Status | null>(null);

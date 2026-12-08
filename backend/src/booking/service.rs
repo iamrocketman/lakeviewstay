@@ -62,6 +62,8 @@ pub struct NewBooking {
     pub guest_phone: String,
     pub guest_message: Option<String>,
     pub internal_notes: Option<String>,
+    /// Guest account that made the request (signed-in website bookings).
+    pub guest_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,8 +149,8 @@ pub async fn create_booking(pool: &PgPool, input: &NewBooking, source: Source, c
     let status = if confirm { "CONFIRMED" } else { "PENDING" };
     let source_s = if source == Source::Admin { "ADMIN" } else { "WEBSITE" };
     let sql: &'static str = concat!("INSERT INTO bookings (reference, property_id, check_in, check_out, nights, guests, guest_name, guest_email, guest_phone,
-             guest_message, internal_notes, nightly_rate, subtotal, cleaning_fee, total_amount, currency, status, source, confirmed_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, CASE WHEN $17 = 'CONFIRMED' THEN now() END)
+             guest_message, internal_notes, nightly_rate, subtotal, cleaning_fee, total_amount, currency, status, source, confirmed_at, guest_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, CASE WHEN $17 = 'CONFIRMED' THEN now() END, $19)
          -- Only the reference's unique index is targeted: exclusion-constraint violations
          -- (double bookings) must still raise.
          ON CONFLICT (reference) DO NOTHING
@@ -174,6 +176,7 @@ pub async fn create_booking(pool: &PgPool, input: &NewBooking, source: Source, c
             .bind(&p.currency)
             .bind(status)
             .bind(source_s)
+            .bind(input.guest_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(|e| map_overlap(e, "Those dates were just booked. Please choose different dates."))?;

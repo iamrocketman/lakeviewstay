@@ -263,7 +263,12 @@ pub struct BookingCreated {
 #[utoipa::path(post, path = "/api/bookings", tag = "public", request_body = BookingRequestBody,
     responses((status = 201, body = BookingCreated), (status = 409, description = "Dates unavailable; `data.unavailable` holds fresh ranges", body = crate::error::ErrorBody),
               (status = 422, body = crate::error::ErrorBody), (status = 429, body = crate::error::ErrorBody)))]
-pub async fn request_booking(State(s): State<AppState>, headers: HeaderMap, ApiJson(body): ApiJson<BookingRequestBody>) -> AppResult<Response> {
+pub async fn request_booking(
+    State(s): State<AppState>,
+    account: Option<crate::guest::GuestUser>,
+    headers: HeaderMap,
+    ApiJson(body): ApiJson<BookingRequestBody>,
+) -> AppResult<Response> {
     let ip = util::ip(&headers, &s);
     if let Some(ip) = &ip {
         enforce(&s.pool, &format!("booking:ip:{ip}"), 6, 600, "Too many requests from your network. Please wait a few minutes and try again.").await?;
@@ -278,7 +283,11 @@ pub async fn request_booking(State(s): State<AppState>, headers: HeaderMap, ApiJ
         }
     util::int_range(&mut e, "guests", body.guests as i64, 1, 50);
     let guest_name = util::text(&mut e, "guestName", &body.guest_name, 2, 120);
-    let guest_email = util::email(&mut e, "guestEmail", &body.guest_email);
+    // Signed-in guests book under their verified account email, so it shows in their account.
+    let guest_email = match &account {
+        Some(g) => g.email.clone(),
+        None => util::email(&mut e, "guestEmail", &body.guest_email),
+    };
     let guest_phone = util::phone(&mut e, "guestPhone", &body.guest_phone);
     let guest_message = util::opt_text(&mut e, "guestMessage", &body.guest_message, 2000);
     if body.website.as_deref().is_some_and(|w| !w.is_empty()) {
@@ -300,6 +309,7 @@ pub async fn request_booking(State(s): State<AppState>, headers: HeaderMap, ApiJ
         guest_phone,
         guest_message,
         internal_notes: None,
+        guest_id: account.as_ref().map(|g| g.id),
     };
     let booking = match create_booking(&s.pool, &input, Source::Website, false, Utc::now()).await {
         Ok(b) => b,

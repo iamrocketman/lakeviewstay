@@ -5,6 +5,7 @@ pub mod calendar;
 pub mod config;
 pub mod dates;
 pub mod error;
+pub mod guest;
 pub mod http;
 pub mod images;
 pub mod notify;

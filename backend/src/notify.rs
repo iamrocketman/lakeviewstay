@@ -2,6 +2,7 @@
 //! EMAIL_FROM are not configured, emails are skipped with a warning — booking requests are
 //! always stored and visible in the admin dashboard regardless.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
@@ -10,11 +11,23 @@ use sqlx::PgPool;
 use crate::booking::service::Booking;
 use crate::config::Config;
 
+/// An email recorded instead of sent (tests).
+#[derive(Debug, Clone)]
+pub struct SentEmail {
+    pub to: String,
+    pub subject: String,
+    pub text: String,
+}
+
 pub struct Mailer {
     client: reqwest::Client,
     api_key: Option<String>,
     from: Option<String>,
     site_url: String,
+    /// Local development only (COOKIE_SECURE=false): when email isn't configured, write the
+    /// message text (including account links) to the log so sign-up can be tested.
+    dev_log: bool,
+    outbox: Option<Arc<Mutex<Vec<SentEmail>>>>,
 }
 
 impl Mailer {
@@ -24,16 +37,33 @@ impl Mailer {
             api_key: cfg.resend_api_key.clone(),
             from: cfg.email_from.clone(),
             site_url: cfg.site_url.trim_end_matches('/').to_string(),
+            dev_log: !cfg.cookie_secure,
+            outbox: None,
         }
     }
 
     pub fn disabled() -> Self {
-        Mailer { client: reqwest::Client::new(), api_key: None, from: None, site_url: String::new() }
+        Mailer { client: reqwest::Client::new(), api_key: None, from: None, site_url: String::new(), dev_log: false, outbox: None }
+    }
+
+    /// Records every email in memory instead of sending it (tests).
+    pub fn capturing(site_url: &str) -> (Self, Arc<Mutex<Vec<SentEmail>>>) {
+        let outbox = Arc::new(Mutex::new(Vec::new()));
+        let m = Mailer { client: reqwest::Client::new(), api_key: None, from: None, site_url: site_url.to_string(), dev_log: false, outbox: Some(outbox.clone()) };
+        (m, outbox)
     }
 
     async fn send(&self, to: &str, subject: &str, html: String, text: String, reply_to: Option<&str>) {
+        if let Some(outbox) = &self.outbox {
+            outbox.lock().unwrap().push(SentEmail { to: to.to_string(), subject: subject.to_string(), text });
+            return;
+        }
         let (Some(key), Some(from)) = (&self.api_key, &self.from) else {
-            tracing::warn!(subject, "email not configured (RESEND_API_KEY/EMAIL_FROM); skipped");
+            if self.dev_log {
+                tracing::info!(to, subject, "email not configured; DEV copy of the message follows\n{text}");
+            } else {
+                tracing::warn!(subject, "email not configured (RESEND_API_KEY/EMAIL_FROM); skipped");
+            }
             return;
         };
         let mut body = json!({ "from": from, "to": [to], "subject": subject, "html": html, "text": text });
@@ -74,7 +104,7 @@ fn layout(title: &str, intro: &str, rows: &[(String, String)], footer: &str) -> 
         .map(|(k, v)| format!("<tr><td style=\"padding:6px 12px 6px 0;color:#777\">{}</td><td style=\"padding:6px 0;color:#202020;font-weight:600\">{}</td></tr>", esc(k), esc(v)))
         .collect();
     let html = format!(
-        "<div style=\"font-family:Inter,Arial,sans-serif;background:#F8F4EC;padding:24px\"><div style=\"max-width:560px;margin:auto;background:#fff;border-radius:16px;padding:28px\">\
+        "<div style=\"font-family:Montserrat,Arial,sans-serif;background:#F8F4EC;padding:24px\"><div style=\"max-width:560px;margin:auto;background:#fff;border-radius:16px;padding:28px\">\
 <div style=\"font-family:Montserrat,Arial,sans-serif;font-size:22px;font-weight:800;color:#202020\">Lakeview <span style=\"color:#B51F26\">Stay</span></div>\
 <h1 style=\"font-family:Montserrat,Arial,sans-serif;font-size:20px;color:#202020;margin:20px 0 8px\">{}</h1><p style=\"color:#444;line-height:1.6\">{}</p>\
 <table style=\"font-size:14px;margin:16px 0\">{table}</table><p style=\"color:#777;font-size:13px;line-height:1.6\">{}</p></div></div>",
@@ -178,6 +208,89 @@ pub async fn booking_cancelled(m: &Mailer, pool: &PgPool, b: &Booking) {
         &format!("If you think this is a mistake, please contact us{}.", if c.phone.is_empty() { String::new() } else { format!(" on {}", c.phone) }),
     );
     m.send(&b.guest_email, &format!("Booking cancelled – {}", b.reference), html, text, Some(&c.email)).await;
+}
+
+/// A guest withdrew their own pending request: tell the guest and the host.
+pub async fn booking_withdrawn(m: &Mailer, pool: &PgPool, b: &Booking) {
+    let Some(p) = prop_info(pool, b).await else { return };
+    let c = contact(pool).await;
+    let (html, text) = layout(
+        "Your request has been withdrawn",
+        &format!("Hello {}, you withdrew your booking request {} at {}. Nothing else is needed.", b.guest_name, b.reference, p.name),
+        &rows(b, &p),
+        "We hope to host you another time.",
+    );
+    m.send(&b.guest_email, &format!("Request withdrawn – {}", b.reference), html, text, Some(&c.email)).await;
+
+    let admin_to = if c.notification_email.is_empty() { std::env::var("ADMIN_NOTIFICATION_EMAIL").unwrap_or_default() } else { c.notification_email };
+    if !admin_to.is_empty() {
+        let mut r = rows(b, &p);
+        r.push(("Guest".into(), b.guest_name.clone()));
+        r.push(("Email".into(), b.guest_email.clone()));
+        let (html, text) = layout(
+            &format!("Request {} withdrawn by the guest", b.reference),
+            "The guest cancelled this pending request from their account. No action is needed.",
+            &r,
+            &format!("See it at {}/admin/bookings/{}", m.site_url, b.id),
+        );
+        m.send(&admin_to, &format!("Request withdrawn {} – {}", b.reference, p.name), html, text, Some(&b.guest_email)).await;
+    }
+}
+
+/// Account emails: verification and password reset links.
+pub async fn guest_verify_email(m: &Mailer, to: &str, name: &str, token: &str) {
+    let link = format!("{}/account/verify?token={token}", m.site_url);
+    let (html, text) = layout_with_button(
+        "Confirm your email",
+        &format!("Hello {name}, welcome to Lakeview Stay. Please confirm your email address to finish creating your account."),
+        "Confirm email",
+        &link,
+        "This link expires in 24 hours. If you didn't create an account, you can ignore this email.",
+    );
+    m.send(to, "Confirm your Lakeview Stay account", html, text, None).await;
+}
+
+pub async fn guest_reset_email(m: &Mailer, to: &str, name: &str, token: &str) {
+    let link = format!("{}/account/reset?token={token}", m.site_url);
+    let (html, text) = layout_with_button(
+        "Reset your password",
+        &format!("Hello {name}, we received a request to reset your Lakeview Stay password."),
+        "Choose a new password",
+        &link,
+        "This link expires in 1 hour and can be used once. If you didn't ask for this, you can ignore this email; your password won't change.",
+    );
+    m.send(to, "Reset your Lakeview Stay password", html, text, None).await;
+}
+
+/// Someone tried to sign up with an address that already has a verified account.
+pub async fn guest_already_registered(m: &Mailer, to: &str, name: &str) {
+    let link = format!("{}/account/login", m.site_url);
+    let (html, text) = layout_with_button(
+        "You already have an account",
+        &format!("Hello {name}, someone (probably you) tried to create a Lakeview Stay account with this email, but you already have one."),
+        "Sign in",
+        &link,
+        &format!("Forgot your password? Reset it at {}/account/forgot.", m.site_url),
+    );
+    m.send(to, "Your Lakeview Stay account", html, text, None).await;
+}
+
+fn layout_with_button(title: &str, intro: &str, button: &str, link: &str, footer: &str) -> (String, String) {
+    let html = format!(
+        "<div style=\"font-family:Montserrat,Arial,sans-serif;background:#F8F4EC;padding:24px\"><div style=\"max-width:560px;margin:auto;background:#fff;border-radius:16px;padding:28px\">\
+<div style=\"font-size:22px;font-weight:800;color:#202020\">Lakeview <span style=\"color:#B51F26\">Stay</span></div>\
+<h1 style=\"font-size:20px;color:#202020;margin:20px 0 8px\">{}</h1><p style=\"color:#444;line-height:1.6\">{}</p>\
+<p style=\"margin:24px 0\"><a href=\"{}\" style=\"background:#B51F26;color:#fff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px;display:inline-block\">{}</a></p>\
+<p style=\"color:#777;font-size:13px;line-height:1.6\">Or paste this link into your browser:<br>{}</p><p style=\"color:#777;font-size:13px;line-height:1.6\">{}</p></div></div>",
+        esc(title),
+        esc(intro),
+        esc(link),
+        esc(button),
+        esc(link),
+        esc(footer)
+    );
+    let text = format!("{title}\n\n{intro}\n\n{button}: {link}\n\n{footer}");
+    (html, text)
 }
 
 #[cfg(test)]

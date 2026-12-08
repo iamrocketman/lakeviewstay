@@ -202,6 +202,7 @@ pub async fn create(State(s): State<AppState>, u: AdminUser, ApiJson(body): ApiJ
         guest_phone: util::phone(&mut e, "guestPhone", &body.guest_phone),
         guest_message: None,
         internal_notes: util::opt_text(&mut e, "internalNotes", &body.internal_notes, 4000),
+        guest_id: None,
     };
     e.finish()?;
     let booking = service::create_booking(&s.pool, &input, Source::Admin, true, Utc::now()).await?;

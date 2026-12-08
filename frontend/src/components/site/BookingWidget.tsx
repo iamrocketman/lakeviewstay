@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, CheckCircle2, Loader2, MessageCircle } from "lucide-react";
+import { CalendarDays, CheckCircle2, Loader2, MessageCircle, UserRound } from "lucide-react";
 import { api, ClientApiError, type Schemas } from "@/lib/client";
 import { formatDate, isValidISODate, nightsBetween, type ISODate } from "@/lib/dates";
 import { formatBDT } from "@/lib/pricing";
@@ -52,6 +53,18 @@ export function BookingWidget({
   const [showCal, setShowCal] = useState(!validInitial);
   const [state, setState] = useState<BookingActionState>({ status: "idle" });
   const [pending, setPending] = useState(false);
+  // Signed-in guests: details filled in from their account, booking linked to it.
+  const [account, setAccount] = useState<Schemas["GuestUser"] | null>(null);
+  const pathname = usePathname();
+  useEffect(() => {
+    let live = true;
+    api<Schemas["GuestUser"]>("/api/account/me")
+      .then((g) => live && setAccount(g))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -129,7 +142,11 @@ export function BookingWidget({
           <strong>Status: pending.</strong> Your dates are not reserved until we confirm. We&apos;ll contact you shortly{state.email ? ` (we've also emailed ${state.email} if email is enabled)` : ""}.
         </p>
         <div className="mt-5 flex flex-col gap-2">
-          <Link href="/booking/status" className="btn btn-dark">Check booking status</Link>
+          {account ? (
+            <Link href={`/account/bookings/${state.reference}`} className="btn btn-dark">View in my account</Link>
+          ) : (
+            <Link href="/booking/status" className="btn btn-dark">Check booking status</Link>
+          )}
           {whatsappHref && (
             <a href={`${whatsappHref}${encodeURIComponent(` My booking reference is ${state.reference}.`)}`} target="_blank" rel="noopener noreferrer" className="btn btn-ghost">
               <MessageCircle className="size-4" /> Message us on WhatsApp
@@ -233,19 +250,33 @@ export function BookingWidget({
           {checkIn && checkOut && !ruleError && (
             <fieldset className="space-y-3 border-t border-line pt-4">
               <legend className="mb-2 font-display font-bold">Your details</legend>
+              {account ? (
+                <p className="flex items-start gap-2 rounded-xl bg-ivory p-3 text-sm">
+                  <UserRound className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
+                  <span>Booking as <strong>{account.email}</strong>. This request will appear in your account.</span>
+                </p>
+              ) : (
+                <p className="text-xs text-slate">
+                  <Link href={`/account/login?next=${encodeURIComponent(pathname)}`} className="font-semibold text-brand hover:underline">Sign in</Link> to fill this in automatically and track the request in your account.
+                </p>
+              )}
               <div>
                 <label className="label" htmlFor="bw-name">Full name</label>
-                <input id="bw-name" name="guestName" required autoComplete="name" className="field" aria-invalid={!!fe.guestName} />
+                <input key={`n-${account?.id ?? ""}`} id="bw-name" name="guestName" required autoComplete="name" defaultValue={account?.name ?? ""} className="field" aria-invalid={!!fe.guestName} />
                 {fe.guestName && <p className="mt-1 text-sm text-brand">{fe.guestName}</p>}
               </div>
-              <div>
-                <label className="label" htmlFor="bw-email">Email</label>
-                <input id="bw-email" name="guestEmail" type="email" required autoComplete="email" className="field" aria-invalid={!!fe.guestEmail} />
-                {fe.guestEmail && <p className="mt-1 text-sm text-brand">{fe.guestEmail}</p>}
-              </div>
+              {account ? (
+                <input type="hidden" name="guestEmail" value={account.email} />
+              ) : (
+                <div>
+                  <label className="label" htmlFor="bw-email">Email</label>
+                  <input id="bw-email" name="guestEmail" type="email" required autoComplete="email" className="field" aria-invalid={!!fe.guestEmail} />
+                  {fe.guestEmail && <p className="mt-1 text-sm text-brand">{fe.guestEmail}</p>}
+                </div>
+              )}
               <div>
                 <label className="label" htmlFor="bw-phone">Phone / WhatsApp</label>
-                <input id="bw-phone" name="guestPhone" type="tel" required autoComplete="tel" placeholder="+8801XXXXXXXXX" className="field" aria-invalid={!!fe.guestPhone} />
+                <input key={`p-${account?.id ?? ""}`} id="bw-phone" name="guestPhone" type="tel" required autoComplete="tel" placeholder="+8801XXXXXXXXX" defaultValue={account?.phone ?? ""} className="field" aria-invalid={!!fe.guestPhone} />
                 {fe.guestPhone && <p className="mt-1 text-sm text-brand">{fe.guestPhone}</p>}
               </div>
               <div>

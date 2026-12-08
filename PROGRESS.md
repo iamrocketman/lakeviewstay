@@ -32,8 +32,11 @@ Tests: `cd backend && cargo test` (needs DATABASE_URL; #[sqlx::test] makes a DB 
 - [x] Dockerfile, fly.toml, railway.json, .env.example files, README
 - [x] Local E2E smoke test through Next `/api` rewrite (data cleaned afterwards)
 
+- [x] Guest accounts (2026-12-09): migration 0003 (guests, guest_sessions, guest_tokens, bookings.guest_id), /api/account/*, /account pages, booking-form auto-fill; tests/account.rs (6 tests, 48 total)
+
 ## Open / next
 - Deployments (Neon/Fly/Vercel) not yet performed against real accounts.
+- Guest sign-up needs Resend (RESEND_API_KEY, EMAIL_FROM) in production; locally the links are in the API log.
 - Real property content, photos, prices, contact settings: owner to enter in admin.
 - Optional: payment gateway, object storage for photos, restricting API ingress to the frontend.
 - Old root `.env` (Prisma/NextAuth era) is unused and git-ignored; safe to delete.

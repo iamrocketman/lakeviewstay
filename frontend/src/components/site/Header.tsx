@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Phone } from "lucide-react";
+import { Phone, UserRound } from "lucide-react";
 import { MobileNav } from "./MobileNav";
 
 const NAV = [
@@ -11,7 +11,8 @@ const NAV = [
   { href: "/booking/status", label: "My booking" },
 ];
 
-export function Header({ phone }: { phone?: string }) {
+export function Header({ phone, signedIn = false }: { phone?: string; signedIn?: boolean }) {
+  const account = signedIn ? { href: "/account", label: "My account" } : { href: "/account/login", label: "Sign in" };
   return (
     <header className="sticky top-0 z-40 border-b border-line/70 bg-ivory/85 backdrop-blur-md">
       <div className="container-page flex h-[72px] items-center justify-between gap-6">
@@ -31,11 +32,14 @@ export function Header({ phone }: { phone?: string }) {
               <Phone className="size-4 text-brand" aria-hidden /> {phone}
             </a>
           )}
+          <Link href={account.href} className="flex items-center gap-1.5 text-sm font-semibold text-charcoal/80 transition-colors hover:text-brand">
+            <UserRound className="size-4" aria-hidden /> {account.label}
+          </Link>
           <Link href="/properties" className="btn btn-primary btn-sm">
             Book a stay
           </Link>
         </div>
-        <MobileNav items={NAV} phone={phone} />
+        <MobileNav items={[...NAV, account]} phone={phone} />
       </div>
     </header>
   );
