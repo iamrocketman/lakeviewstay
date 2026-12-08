@@ -24,7 +24,7 @@ export function Footer({ s }: { s: PublicSettings }) {
       <div className="container-page grid gap-12 py-16 md:grid-cols-[1.3fr_1fr_1fr]">
         <div>
           <div className="inline-block rounded-2xl bg-ivory p-3">
-            <Image src="/brand/logo.png" alt="IslamStay" width={720} height={461} className="h-14 w-auto" />
+            <Image src="/brand/logo.svg" alt="Lakeview Stay" width={1276} height={334} className="h-12 w-auto" />
           </div>
           <p className="mt-5 max-w-sm text-sm leading-relaxed text-white/60">
             Furnished apartments in Uttara, Dhaka. Book directly with us for clear pricing and a personal welcome.

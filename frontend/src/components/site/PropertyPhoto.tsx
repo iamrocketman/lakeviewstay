@@ -36,7 +36,7 @@ export function PropertyPhoto({
       role="img"
       aria-label={`${alt} — photo coming soon`}
     >
-      <Image src="/brand/icon-256.png" alt="" width={72} height={72} className="opacity-80" />
+      <Image src="/brand/symbol-256.png" alt="" width={72} height={72} className="opacity-80" />
       <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-widest">
         <ImageOff className="size-3.5" aria-hidden /> Photos coming soon
       </span>

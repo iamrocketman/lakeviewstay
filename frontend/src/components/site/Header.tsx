@@ -15,8 +15,8 @@ export function Header({ phone }: { phone?: string }) {
   return (
     <header className="sticky top-0 z-40 border-b border-line/70 bg-ivory/85 backdrop-blur-md">
       <div className="container-page flex h-[72px] items-center justify-between gap-6">
-        <Link href="/" className="flex shrink-0 items-center" aria-label="IslamStay home">
-          <Image src="/brand/logo.png" alt="IslamStay" width={720} height={461} priority className="h-12 w-auto" />
+        <Link href="/" className="flex shrink-0 items-center" aria-label="Lakeview Stay home">
+          <Image src="/brand/logo.svg" alt="Lakeview Stay" width={1276} height={334} priority className="h-11 w-auto" />
         </Link>
         <nav aria-label="Main" className="hidden items-center gap-7 text-sm font-medium lg:flex">
           {NAV.map((n) => (

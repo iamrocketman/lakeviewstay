@@ -242,7 +242,7 @@ export default async function HomePage() {
       <section className="py-16 md:py-20">
         <div className="container-page">
           <div className="relative overflow-hidden rounded-[2.5rem] bg-brand px-8 py-14 text-white md:px-16">
-            <Image src="/brand/icon-256.png" alt="" width={256} height={256} className="pointer-events-none absolute -bottom-10 -right-6 opacity-15 invert" aria-hidden />
+            <Image src="/brand/symbol-white-256.png" alt="" width={256} height={256} className="pointer-events-none absolute -bottom-10 -right-6 opacity-15" aria-hidden />
             <h2 className="max-w-xl text-3xl font-extrabold md:text-4xl">Ready for a comfortable stay in Dhaka?</h2>
             <p className="mt-3 max-w-lg text-white/80">Check live availability and send your request in under two minutes.</p>
             <Link href="/properties" className="btn mt-8 bg-white text-charcoal hover:bg-ivory">
