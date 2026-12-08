@@ -1,0 +1,209 @@
+# IslamStay
+
+*Stay Comfortably. Feel at Home.* A direct-booking website for furnished apartments in Uttara, Dhaka. It includes an owner dashboard and Airbnb calendar synchronisation (iCal).
+
+```
+backend/    Rust API: Axum, Tokio, SQLx (PostgreSQL), Argon2, tower-http, tracing, utoipa
+frontend/   Next.js 16 App Router site and admin UI: TypeScript, Tailwind 4, shadcn/ui, Lucide
+dev/        Local PostgreSQL for development and tests (embedded-postgres, no Docker needed)
+```
+
+## Architecture
+
+```
+Browser ──► Next.js (Vercel) ──/api/* rewrite──► Rust API (Fly.io / Railway) ──► PostgreSQL (Neon)
+              │ server components                ▲   │
+              └── fetch API_INTERNAL_URL ────────┘   └── every 30 min: fetch Airbnb .ics, import
+                                                        Airbnb fetches /api/ical/{token}.ics
+```
+
+- **Modular monolith in Rust.** All business logic, validation, authorisation and database access is in `backend/`. Its modules are `booking` (rules, availability, transactional service), `calendar` (iCal parse, export, SSRF-safe fetch, sync, scheduler), `auth`, `security` (rate limits, CSRF, audit), `notify` (email) and `http` (REST handlers and OpenAPI).
+- **The frontend contains no backend logic.** Server components call the API with `fetch`, and browser code calls same-origin `/api/*`, which Next rewrites to the API. Because of that rewrite, the admin session cookie is first-party, the browser never learns the API's address, and the backend's Origin check sees the site's own origin. No database credentials exist in the frontend.
+- **OpenAPI.** The spec is served at `GET /api/openapi.json` (signed-in admins only, since it lists the admin routes), or run `islamstay-api openapi`. The frontend's TypeScript types are generated from it with `npm run gen:api`.
+
+### Booking correctness (the core guarantee)
+
+- Stays are `DATE` values in half-open ranges `[check_in, check_out)`. One guest's check-out day can be the next guest's check-in day. "Today" is computed in Asia/Dhaka.
+- A date is **unavailable** if it is covered by a CONFIRMED or COMPLETED booking, an event from an active imported calendar (e.g. Airbnb), or a manual block. PENDING requests do **not** hold dates. Many guests can request the same dates, and exactly one can be confirmed.
+- Every write that could create an overlap opens a transaction and takes `pg_advisory_xact_lock` for that property. It then re-checks all three sources and only then writes.
+- **Database backstop:** a PostgreSQL `EXCLUDE USING gist (property_id WITH =, daterange(check_in, check_out, '[)') WITH &&) WHERE status IN ('CONFIRMED','COMPLETED')` constraint. Even a bug or a manual SQL insert cannot create two overlapping confirmed bookings. That violation returns HTTP 409 `DATES_UNAVAILABLE`.
+- Before an admin confirms a request, the property's Airbnb calendars are re-imported if they are older than 5 minutes. A guest request triggers the same refresh after 30 minutes.
+- Nights, totals, minimum and maximum stay, guest limits, the advance window and "not in the past" are all enforced server-side. Prices are whole BDT (`BIGINT`).
+
+Tests prove this against a real PostgreSQL. In `backend/tests/booking.rs`, 20 concurrent confirmed bookings for overlapping dates race over 20 connections, and exactly one wins. Another test shows the constraint rejects raw SQL overlaps.
+
+### Airbnb calendar sync (iCal)
+
+- **Import:** per property, paste Airbnb's *Export calendar* URL in Admin → Properties → Calendar sync.
+  - A scheduler syncs every `SYNC_INTERVAL_MINUTES` (default 30). A `pg_try_advisory_lock` ensures one sync at a time, even with several instances.
+  - There are **Sync now** buttons and a per-calendar log showing last attempt, last success, last error and counts.
+  - Events are upserted by `(calendar_id, UID)`: added, updated, or removed when they disappear from the feed. The same feed never produces duplicates.
+- **Fails closed:** if a feed can't be fetched or parsed, the previously imported dates are **kept** and the error is shown in the dashboard.
+- **Fetch hardening:** HTTPS on port 443 only, no credentials in the URL, a DNS resolver that refuses private, loopback and link-local addresses, manual redirects (at most 3, each re-validated), a 15 s timeout and a 2 MB cap.
+- **Export:** each property has a secret `…/api/ical/{token}.ics` URL to paste into Airbnb → *Import calendar*. It lists confirmed and completed direct bookings and manual blocks only, with no guest details. The token can be rotated.
+- **Overlap warnings:** if an imported Airbnb reservation overlaps a confirmed direct booking, it is flagged in the sync result, on the booking page and in the logs.
+- **Not real-time.** iCal is polling on both sides: we import every 30 minutes, and Airbnb refreshes its imports on its own schedule, typically every few hours. A short double-booking window between platforms is therefore possible. Confirm requests promptly. Airbnb offers no real-time API to individual hosts.
+
+### Security
+
+| Concern | Implementation |
+|---|---|
+| Passwords | Argon2id (`argon2` crate), at least 12 characters; hashing runs on a blocking thread; constant-time-ish login using a dummy hash for unknown emails |
+| Sessions | Random 256-bit token in an `HttpOnly; Secure; SameSite=Lax` cookie; only its SHA-256 hash is stored; expiry and revocation on logout, password change and deactivation |
+| Authorisation | Every `/api/admin/*` handler requires the `AdminUser` extractor, which returns 401 without a valid session. Roles: ADMIN (everything) and STAFF (bookings, payments, manual blocks, photos, reviews and Sync now; property details, calendar connections, settings, users and the audit log are ADMIN-only). The Next `proxy.ts` redirect is only a UX convenience |
+| CSRF | SameSite=Lax cookie plus an Origin allow-list on every non-GET request (cross-site writes get 403) |
+| Rate limits | Stored in PostgreSQL (works across instances): login 10 per 15 min per email and per IP; booking requests 6 per 10 min per IP and 5 per hour per email; sync 30 per 10 min; plus a honeypot field |
+| Input | All input validated and normalised in Rust with per-field 422 errors; control characters stripped; React escapes output; JSON-LD is `<`-escaped |
+| Uploads | JPEG, PNG or WebP only, detected by **magic bytes** (not the extension or the client's content type); 8 MB per file; stored in PostgreSQL and served with `nosniff` |
+| Errors | Database and internal errors are logged server-side; clients get a generic message with a code |
+| Privacy | The exact address is never returned by public endpoints; calendar URLs are masked in API responses; the export feed has no personally identifiable information (PII) |
+| Headers | `nosniff`, `X-Frame-Options`, `Referrer-Policy`, HSTS (Vercel), `no-store` on admin APIs, noindex on admin pages |
+
+## Database schema
+
+Migrations are in `backend/migrations/` and are applied automatically on server start, or with `islamstay-api migrate`.
+
+| Table | Purpose |
+|---|---|
+| `users` | Admin and staff accounts (email, Argon2 hash, role, active) |
+| `sessions` | Hashed session tokens, expiry, last seen, IP and user agent |
+| `properties` | Listing, capacity, `nightly_price` (0 = not bookable), cleaning fee, min/max nights, check-in/out times, house rules, `is_placeholder`, `ical_export_token` |
+| `property_images` and `image_blobs` | Photo metadata and order, plus the bytes (sniffed content type, ≤ 8 MB) |
+| `amenities` and `property_amenities` | Amenity catalogue (with Lucide icon names) and assignments |
+| `bookings` | Reference, dates, guests, pricing snapshot, status (PENDING / CONFIRMED / CANCELLED / COMPLETED), payment status, source, guest details, notes. Holds the **EXCLUDE** constraint |
+| `payments` | Manual payments and refunds per booking; ready for a future gateway (`provider`, `provider_ref`) |
+| `external_calendars`, `external_calendar_events`, `calendar_sync_logs` | iCal feeds, imported events (unique per calendar and UID) and sync history |
+| `blocked_dates` | Manual blocks (exported to Airbnb) |
+| `reviews` | Genuine guest reviews added by the owner; only published ones are shown |
+| `audit_logs` | Logins and every admin change |
+| `site_settings` | Contact details (phone, WhatsApp, email, address, social links, notification email) |
+| `rate_limits` | Fixed-window counters |
+
+## Configuration
+
+### Backend (`backend/.env`, see `backend/.env.example`)
+
+| Variable | Required | Description |
+|---|---|---|
+| `DATABASE_URL` | ✓ | PostgreSQL URL. On Neon use the **direct** (non-pooled) connection string with `sslmode=require` |
+| `SITE_URL` | ✓ prod | Public site URL; always allowed as an Origin; used in email links |
+| `ALLOWED_ORIGINS` | | Extra allowed origins, comma separated (e.g. Vercel preview URLs) |
+| `PUBLIC_API_URL` | | Base URL for iCal export links (default `SITE_URL`, which goes through the rewrite) |
+| `COOKIE_SECURE` | | `true` (default). Set `false` only for local http |
+| `SESSION_TTL_HOURS` | | Default 8 |
+| `CLIENT_IP_HEADER` | ✓ prod | `x-forwarded-for` behind the Vercel rewrite (see Limitations) |
+| `SYNC_INTERVAL_MINUTES` | | iCal import interval, default 30, minimum 5 |
+| `DISABLE_SCHEDULER` | | `1` disables the in-process scheduler |
+| `RESEND_API_KEY`, `EMAIL_FROM` | | Enables email through [Resend](https://resend.com); without them emails are skipped and logged |
+| `ADMIN_NOTIFICATION_EMAIL` | | Fallback recipient for new-request emails (Admin → Settings takes precedence) |
+| `DB_MAX_CONNECTIONS`, `PORT`, `RUST_LOG`, `LOG_FORMAT` | | Default 10, 8080, info, text (use `json` in production) |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | | Only read by `islamstay-api create-admin` |
+
+### Frontend (`frontend/.env.local`, see `frontend/.env.example`)
+
+| Variable | Description |
+|---|---|
+| `API_INTERNAL_URL` | **Server-only** URL of the Rust API (e.g. `https://islamstay-api.fly.dev`). Used by server components and the `/api/*` rewrite |
+| `NEXT_PUBLIC_SITE_URL` | Public site URL for canonical links, the sitemap and Open Graph |
+
+Never commit `.env` files. `.gitignore` excludes every `.env*` file except the `.env.example` files.
+
+## Local development
+
+Prerequisites: Rust (stable) and Node 20+.
+
+```bash
+# 1. PostgreSQL (separate terminal; data in ./.devdb)
+cd dev && npm install && npm run db
+
+# 2. API
+cd backend
+cp .env.example .env    # DATABASE_URL=postgres://islamstay:islamstay@127.0.0.1:54329/islamstay_app, COOKIE_SECURE=false
+cargo run -- seed       # amenities and two clearly marked PLACEHOLDER apartments (price 0 = not bookable)
+ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='a-long-password' cargo run -- create-admin
+cargo run               # http://127.0.0.1:8080  (runs migrations, starts the scheduler)
+
+# 3. Website
+cd frontend
+cp .env.example .env.local
+npm install
+npm run dev             # http://localhost:3000 ; admin at /admin
+```
+
+Tests:
+
+```bash
+cd backend && cargo test        # 42 tests: unit, booking concurrency, calendar sync, HTTP end-to-end (every admin route, roles, dashboard maths)
+cd frontend && npm run typecheck && npm run lint && npm run build
+```
+
+`#[sqlx::test]` creates a fresh, migrated database per test from `DATABASE_URL`, so the dev Postgres must be running.
+
+After changing API types, run `cargo run -- openapi > ../frontend/openapi.json` and then `npm run gen:api` in `frontend/`.
+
+## Deployment
+
+### 1. Neon (PostgreSQL)
+
+1. Create a project and database in a region near your API (e.g. Singapore, `ap-southeast-1`).
+2. Copy the **direct** connection string (not the `-pooler` host). The API keeps its own pool and uses session-level advisory locks.
+
+### 2. API on Fly.io (recommended) or Railway
+
+**Fly.io** (`backend/fly.toml`; region `sin`; one machine always on so the scheduler runs):
+
+```bash
+cd backend
+fly launch --no-deploy --copy-config      # pick an app name; update `app` in fly.toml
+fly secrets set DATABASE_URL='postgres://…neon.tech/…?sslmode=require' \
+  SITE_URL='https://your-domain.com' COOKIE_SECURE=true \
+  RESEND_API_KEY='…' EMAIL_FROM='IslamStay <bookings@your-domain.com>'
+fly deploy
+fly ssh console -C "islamstay-api seed"                 # once
+fly ssh console -C "sh -c 'ADMIN_EMAIL=you@… ADMIN_PASSWORD=… islamstay-api create-admin'"
+```
+
+**Railway:** create a service from `backend/` (it uses `backend/Dockerfile` and `railway.json`), add the same variables, and keep **one replica**. If you scale out, set `DISABLE_SCHEDULER=1` on all but one replica, although the advisory lock already prevents overlapping syncs. Run the `seed` and `create-admin` commands once from the Railway shell.
+
+Health check: `GET /healthz` returns `{"status":"ok","database":true}`.
+
+### 3. Website on Vercel
+
+1. Import the repository and set the **Root Directory** to `frontend`.
+2. Set the environment variables `API_INTERNAL_URL=https://<your-api>.fly.dev` and `NEXT_PUBLIC_SITE_URL=https://your-domain.com`.
+3. Deploy, then add your domain. Make sure `SITE_URL` on the API matches it exactly, with no trailing slash.
+4. In Admin → Properties → *Calendar sync*:
+   - Copy the export link into Airbnb → *Import calendar*.
+   - Paste Airbnb's export link into *Import from Airbnb*.
+
+## Completed features
+
+- **Public site:**
+  - Homepage with hero and search, featured stays, why-choose section, amenities, location map, real published reviews only, FAQ (with FAQPage JSON-LD), CTA and footer.
+  - Listings with date, guest, bedroom and amenity filters, "only available", and sorting.
+  - Property pages: gallery with lightbox, details, amenities, rules, map, reviews, a live availability calendar, a booking widget with a price breakdown, WhatsApp contact, `Apartment` JSON-LD, Open Graph and canonical URLs.
+  - Booking-status lookup; sitemap, robots and 404 pages.
+- **Booking:**
+  - Request flow with server-side validation and a 409 with refreshed availability on conflicts.
+  - Email to guest and admin (optional).
+  - Admin confirm, decline, cancel and complete, with guest emails.
+  - Manual confirmed bookings, guest and notes editing, manual payments and refunds with automatic payment status.
+- **Admin:**
+  - Dashboard: pending, upcoming, revenue, occupancy, check-ins and check-outs, calendar health and a sync-all button.
+  - Bookings search, filter and pagination.
+  - Colour-coded two-month calendar (direct, pending, Airbnb, blocks) with click-to-block and block removal.
+  - Property CRUD with amenities; photo upload, reorder, alt text and delete.
+  - Calendar connections with sync now, pause, logs, export link and token rotation.
+  - Reviews, contact settings, users and roles, audit log, change password.
+- **Platform:** OpenAPI spec, typed frontend client, Docker image, Fly and Railway configs, structured JSON logs and request IDs, graceful shutdown.
+
+## Limitations and notes
+
+- **iCal is not real-time.** See above. Airbnb's own import refresh interval is outside our control.
+- **No online payments yet.** Payments are recorded manually (cash, bank, bKash, Nagad, card). The `payments` table has `provider` and `provider_ref` columns ready for a gateway such as SSLCommerz or bKash.
+- **Email is optional** and needs a Resend account with a verified sending domain. Without it, nothing is sent and the API logs a warning. WhatsApp links use `wa.me`; there is no WhatsApp API integration.
+- **Placeholder content.** The two seeded apartments are labelled *(placeholder)*, have price 0 (so they cannot be booked online), have no photos and are excluded from the sitemap and search indexing. Replace their name, description, location, price, rules and photos, untick *Placeholder*, and fill in Admin → Settings before launch. No property facts were invented.
+- **Client IP for rate limiting** is taken from `CLIENT_IP_HEADER` (first entry). Behind the Vercel rewrite that is `x-forwarded-for`, which Vercel sets. If the header is not configured, per-IP limits are skipped (with a startup warning) rather than lumping all visitors together; per-email limits still apply. On Railway, set `CLIENT_IP_HEADER=x-forwarded-for` as a service variable. Someone calling the API host directly could spoof it, but per-email limits, the honeypot and the database constraint still apply. To close this completely, restrict the API to traffic from your frontend (e.g. a private network or a shared-secret header).
+- **Photos are stored in PostgreSQL.** This is simple and transactional and suits a few dozen photos. For large galleries, move them to object storage (S3 or R2); only `property_images.url` and the upload handler would change.
+- **Deployment configs are provided but were not deployed from here.** The Fly, Railway, Neon and Vercel setups have not been verified against live accounts. Everything else was built and tested locally against a real PostgreSQL (the API, the 42 backend tests, and a production `next build` smoke-tested end to end through the `/api` rewrite).
+- The scheduler runs inside the API process, so the API must stay running. On Fly this is `min_machines_running = 1` with auto-stop off.

@@ -1,0 +1,149 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+
+@theme {
+  --color-charcoal: #202020;
+  --color-brand: #b51f26;
+  --color-brand-dark: #8f171d;
+  --color-brand-soft: #f6e3e2;
+  --color-ivory: #f8f4ec;
+  --color-ivory-deep: #efe8da;
+  --color-slate: #777777;
+  --color-line: #e6dfd2;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-montserrat), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  --shadow-card: 0 1px 2px rgb(32 32 32 / 0.04), 0 8px 24px -12px rgb(32 32 32 / 0.18);
+  --shadow-float: 0 24px 60px -20px rgb(32 32 32 / 0.35);
+
+  --animate-fade-up: fade-up 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    background: var(--color-ivory);
+    color: var(--color-charcoal);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    @apply bg-background text-foreground;
+  }
+  h1, h2, h3, h4 { font-family: var(--font-display); letter-spacing: -0.02em; }
+  ::selection { background: var(--color-brand); color: white; }
+  :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+  * {
+    @apply border-border outline-ring/50;
+  }
+}
+
+@layer components {
+  .container-page { margin-inline: auto; width: 100%; max-width: 80rem; padding-inline: 1.25rem; }
+  @media (min-width: 768px) { .container-page { padding-inline: 2rem; } }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; border-radius: 9999px; padding: .75rem 1.4rem; font-weight: 600; font-size: .925rem; transition: background-color .2s, color .2s, box-shadow .2s, transform .15s; }
+  .btn:active { transform: scale(.98); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn-primary { background: var(--color-brand); color: white; box-shadow: 0 8px 20px -10px rgb(181 31 38 / .7); }
+  .btn-primary:hover:not(:disabled) { background: var(--color-brand-dark); }
+  .btn-dark { background: var(--color-charcoal); color: white; }
+  .btn-dark:hover:not(:disabled) { background: #000; }
+  .btn-ghost { background: white; color: var(--color-charcoal); border: 1px solid var(--color-line); }
+  .btn-ghost:hover:not(:disabled) { border-color: var(--color-charcoal); }
+  .btn-sm { padding: .45rem .9rem; font-size: .825rem; }
+
+  .field { display: block; width: 100%; border-radius: .75rem; border: 1px solid var(--color-line); background: white; padding: .7rem .9rem; font-size: .95rem; transition: border-color .15s, box-shadow .15s; }
+  .field:focus { outline: none; border-color: var(--color-charcoal); box-shadow: 0 0 0 3px rgb(32 32 32 / .08); }
+  .field[aria-invalid="true"] { border-color: var(--color-brand); }
+  .label { display: block; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-slate); margin-bottom: .35rem; }
+  .card { background: white; border-radius: 1.25rem; border: 1px solid var(--color-line); box-shadow: var(--shadow-card); }
+  .eyebrow { font-size: .75rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--color-brand); }
+  .badge { display: inline-flex; align-items: center; gap: .3rem; border-radius: 9999px; padding: .2rem .65rem; font-size: .75rem; font-weight: 600; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  /* shadcn/ui tokens mapped to the IslamStay brand */
+  --radius: 0.75rem;
+  --background: #f8f4ec;
+  --foreground: #202020;
+  --card: #ffffff;
+  --card-foreground: #202020;
+  --popover: #ffffff;
+  --popover-foreground: #202020;
+  --primary: #b51f26;
+  --primary-foreground: #ffffff;
+  --secondary: #202020;
+  --secondary-foreground: #ffffff;
+  --muted: #efe8da;
+  --muted-foreground: #6b6b6b;
+  --accent: #f6e3e2;
+  --accent-foreground: #8f171d;
+  --destructive: #b51f26;
+  --border: #e6dfd2;
+  --input: #e6dfd2;
+  --ring: #202020;
+  --chart-1: #b51f26;
+  --chart-2: #202020;
+  --chart-3: #777777;
+  --chart-4: #d98a8e;
+  --chart-5: #efe8da;
+  --sidebar: #202020;
+  --sidebar-foreground: #f8f4ec;
+  --sidebar-primary: #b51f26;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #2e2e2e;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #333333;
+  --sidebar-ring: #b51f26;
+}

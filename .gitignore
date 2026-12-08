@@ -1,0 +1,27 @@
+# --- secrets: never commit real env files (examples are fine) ---
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+
+# --- Rust ---
+/backend/target/
+
+# --- Node / Next.js ---
+node_modules/
+/frontend/.next/
+/frontend/out/
+/frontend/coverage/
+*.tsbuildinfo
+next-env.d.ts
+.vercel
+npm-debug.log*
+
+# --- local dev database (embedded Postgres) ---
+/.devdb/
+/dev/node_modules/
+
+# --- misc ---
+.DS_Store
