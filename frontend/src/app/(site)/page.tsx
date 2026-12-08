@@ -66,7 +66,7 @@ export default async function HomePage() {
           <div className="relative animate-fade-up [animation-delay:120ms]">
             <div className="grid h-[420px] grid-cols-5 grid-rows-2 gap-3 sm:h-[520px]">
               <div className="relative col-span-3 row-span-2 overflow-hidden rounded-[2rem] shadow-float">
-                <PropertyPhoto src={heroImages[0]?.url} alt={heroImages[0]?.alt || "IslamStay apartment"} sizes="(min-width:1024px) 30vw, 60vw" priority />
+                <PropertyPhoto src={heroImages[0]?.url} alt={heroImages[0]?.alt || "Lakeview Stay apartment"} sizes="(min-width:1024px) 30vw, 60vw" priority />
               </div>
               <div className="relative col-span-2 overflow-hidden rounded-[2rem]">
                 {heroImages[1] ? (
@@ -121,7 +121,7 @@ export default async function HomePage() {
       <section id="why" className="scroll-mt-24 bg-white py-16 md:py-24" aria-labelledby="why-h">
         <div className="container-page">
           <div className="max-w-2xl">
-            <p className="eyebrow">Why IslamStay</p>
+            <p className="eyebrow">Why Lakeview Stay</p>
             <h2 id="why-h" className="mt-2 text-3xl font-extrabold md:text-4xl">A simple, trustworthy way to stay in Dhaka</h2>
           </div>
           <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">

@@ -10,10 +10,10 @@ use axum::Router;
 use common::*;
 use futures_util::future::BoxFuture;
 use http_body_util::BodyExt;
-use islamstay_api::calendar::fetch::{FeedFetchError, FeedSource};
-use islamstay_api::config::Config;
-use islamstay_api::notify::Mailer;
-use islamstay_api::state::AppState;
+use lakeviewstay_api::calendar::fetch::{FeedFetchError, FeedSource};
+use lakeviewstay_api::config::Config;
+use lakeviewstay_api::notify::Mailer;
+use lakeviewstay_api::state::AppState;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -32,7 +32,7 @@ fn app(pool: &PgPool) -> Router {
         feeds: Arc::new(NoFeeds),
         mailer: Arc::new(Mailer::disabled()),
     };
-    islamstay_api::http::router(state)
+    lakeviewstay_api::http::router(state)
 }
 
 struct Resp {
@@ -69,7 +69,7 @@ async fn call(app: &Router, method: Method, uri: &str, body: Option<Value>, cook
 const ORIGIN: Option<&str> = Some("http://localhost:3000");
 
 async fn login(app: &Router, pool: &PgPool) -> String {
-    islamstay_api::auth::upsert_admin(pool, "owner@example.com", "a-long-test-password", None).await.unwrap();
+    lakeviewstay_api::auth::upsert_admin(pool, "owner@example.com", "a-long-test-password", None).await.unwrap();
     let r = call(app, Method::POST, "/api/auth/login", Some(json!({"email": "Owner@Example.com", "password": "a-long-test-password"})), None, ORIGIN).await;
     assert_eq!(r.status, StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
     let set = r.headers.get(header::SET_COOKIE).unwrap().to_str().unwrap().to_string();
@@ -97,8 +97,8 @@ async fn admin_routes_require_session_and_reject_bad_credentials(pool: PgPool) {
     for uri in ["/api/admin/dashboard", "/api/admin/bookings", "/api/auth/me"] {
         assert_eq!(call(&app, Method::GET, uri, None, None, None).await.status, StatusCode::UNAUTHORIZED, "{uri}");
     }
-    assert_eq!(call(&app, Method::GET, "/api/admin/dashboard", None, Some("islamstay_session=forged"), None).await.status, StatusCode::UNAUTHORIZED);
-    islamstay_api::auth::upsert_admin(&pool, "owner@example.com", "a-long-test-password", None).await.unwrap();
+    assert_eq!(call(&app, Method::GET, "/api/admin/dashboard", None, Some("lakeviewstay_session=forged"), None).await.status, StatusCode::UNAUTHORIZED);
+    lakeviewstay_api::auth::upsert_admin(&pool, "owner@example.com", "a-long-test-password", None).await.unwrap();
     let r = call(&app, Method::POST, "/api/auth/login", Some(json!({"email": "owner@example.com", "password": "wrong-password"})), None, ORIGIN).await;
     assert_eq!(r.status, StatusCode::UNAUTHORIZED);
     assert_eq!(r.json()["code"], "INVALID_CREDENTIALS");
@@ -129,9 +129,9 @@ async fn csrf_blocks_cross_site_writes(pool: PgPool) {
 async fn guest_booking_flow_over_http(pool: PgPool) {
     let app = app(&pool);
     let p = make_property(&pool, PropOpts::default()).await;
-    let today = islamstay_api::dates::today_in(islamstay_api::dates::DEFAULT_TZ, chrono::Utc::now());
-    let ci = islamstay_api::dates::add_days(today, 30).to_string();
-    let co = islamstay_api::dates::add_days(today, 33).to_string();
+    let today = lakeviewstay_api::dates::today_in(lakeviewstay_api::dates::DEFAULT_TZ, chrono::Utc::now());
+    let ci = lakeviewstay_api::dates::add_days(today, 30).to_string();
+    let co = lakeviewstay_api::dates::add_days(today, 33).to_string();
     let req = json!({"propertyId": p, "checkIn": ci, "checkOut": co, "guests": 2, "guestName": "Rahim Uddin",
                      "guestEmail": "Rahim@Example.com", "guestPhone": "+880 1712 345678", "guestMessage": "Arriving late"});
 
@@ -319,7 +319,7 @@ async fn insert_confirmed(pool: &PgPool, p: uuid::Uuid, ci: chrono::NaiveDate, c
 #[sqlx::test]
 async fn every_admin_endpoint_works_and_dashboard_numbers_are_right(pool: PgPool) {
     use chrono::Datelike;
-    use islamstay_api::dates::{add_days, today_in, DEFAULT_TZ};
+    use lakeviewstay_api::dates::{add_days, today_in, DEFAULT_TZ};
     let app = app(&pool);
     let c = login(&app, &pool).await;
     let p = make_property(&pool, PropOpts::default()).await;
@@ -329,11 +329,11 @@ async fn every_admin_endpoint_works_and_dashboard_numbers_are_right(pool: PgPool
     let m1 = if today.month() == 12 { chrono::NaiveDate::from_ymd_opt(today.year() + 1, 1, 1) } else { chrono::NaiveDate::from_ymd_opt(today.year(), today.month() + 1, 1) }.unwrap();
     let days = (m1 - m0).num_days() as f64;
     // A: crosses into the month (3 nights inside, cleaning fee belongs to last month)
-    let a = insert_confirmed(&pool, p, add_days(m0, -2), add_days(m0, 3), "IS-AAAAAAAA").await;
+    let a = insert_confirmed(&pool, p, add_days(m0, -2), add_days(m0, 3), "LS-AAAAAAAA").await;
     // B: fully inside (2 nights + cleaning)
-    insert_confirmed(&pool, p, add_days(m0, 10), add_days(m0, 12), "IS-BBBBBBBB").await;
+    insert_confirmed(&pool, p, add_days(m0, 10), add_days(m0, 12), "LS-BBBBBBBB").await;
     // old stay, completable
-    let old = insert_confirmed(&pool, p, add_days(m0, -40), add_days(m0, -38), "IS-CCCCCCCC").await;
+    let old = insert_confirmed(&pool, p, add_days(m0, -40), add_days(m0, -38), "LS-CCCCCCCC").await;
     // Airbnb: 2 nights inside (counts for occupancy, not revenue); manual block: neither
     add_external_event(&pool, p, &add_days(m0, 20).to_string(), &add_days(m0, 22).to_string()).await;
     sqlx::query("INSERT INTO blocked_dates (property_id, start_date, end_date) VALUES ($1,$2,$3)").bind(p).bind(add_days(m0, 24)).bind(add_days(m0, 26)).execute(&pool).await.unwrap();
@@ -363,13 +363,13 @@ async fn every_admin_endpoint_works_and_dashboard_numbers_are_right(pool: PgPool
     assert!((occ - 7.0 / days).abs() < 1e-9, "occupancy {occ} vs {}", 7.0 / days);
 
     // bookings
-    let list = get("/api/admin/bookings?q=IS-AAAA&status=CONFIRMED&when=all&page=1&perPage=10".into()).await;
+    let list = get("/api/admin/bookings?q=LS-AAAA&status=CONFIRMED&when=all&page=1&perPage=10".into()).await;
     assert_eq!(list["total"], 1);
     assert_eq!(list["perPage"], 10);
     get("/api/admin/bookings?when=upcoming".into()).await;
     get("/api/admin/bookings?when=past".into()).await;
     let det = get(format!("/api/admin/bookings/{a}")).await;
-    assert_eq!(det["booking"]["reference"], "IS-AAAAAAAA");
+    assert_eq!(det["booking"]["reference"], "LS-AAAAAAAA");
     send(Method::PATCH, format!("/api/admin/bookings/{a}"), json!({"internalNotes": "VIP", "guests": 3}), StatusCode::OK).await;
     send(Method::POST, format!("/api/admin/bookings/{a}/payments"), json!({"amount": 10000, "method": "BKASH"}), StatusCode::CREATED).await;
     assert_eq!(get(format!("/api/admin/bookings/{a}")).await["booking"]["paymentStatus"], "PARTIALLY_PAID");
@@ -447,7 +447,7 @@ async fn every_admin_endpoint_works_and_dashboard_numbers_are_right(pool: PgPool
     send(Method::DELETE, format!("/api/admin/properties/{p}"), json!({}), StatusCode::CONFLICT).await; // has bookings
 
     // settings (public endpoint reflects them; notification email stays private)
-    let s = json!({"businessName": "IslamStay", "phone": "+880 1700-000000", "whatsapp": "+880 1700 000000", "email": "hello@example.com",
+    let s = json!({"businessName": "Lakeview Stay", "phone": "+880 1700-000000", "whatsapp": "+880 1700 000000", "email": "hello@example.com",
         "address": "Uttara, Dhaka", "facebookUrl": "https://facebook.com/x", "instagramUrl": "", "notificationEmail": "owner@example.com"});
     assert_eq!(send(Method::PUT, "/api/admin/settings".into(), s, StatusCode::OK).await["whatsapp"], "8801700000000");
     send(Method::PUT, "/api/admin/settings".into(), json!({"businessName": "X", "phone": "", "whatsapp": "", "email": "", "address": "", "facebookUrl": "http://insecure", "instagramUrl": "", "notificationEmail": ""}), StatusCode::UNPROCESSABLE_ENTITY).await;

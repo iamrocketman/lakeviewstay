@@ -41,7 +41,7 @@ export default async function PropertyPage({ params, searchParams }: PageProps<"
   const [p, settings] = await Promise.all([load(slug), getSettings()]);
   if (!p) notFound();
 
-  const wa = whatsappLink(settings.whatsapp, `Hello IslamStay, I'm interested in ${p.name}.`);
+  const wa = whatsappLink(settings.whatsapp, `Hello Lakeview Stay, I'm interested in ${p.name}.`);
   const hasPin = p.latitude != null && p.longitude != null;
   const mapQuery = hasPin ?`${p.latitude},${p.longitude}` : `${p.approxLocation || `${p.area}, ${p.city}`}, Bangladesh`;
   const avgRating = p.reviews.length ? p.reviews.reduce((a, r) => a + r.rating, 0) / p.reviews.length : null;

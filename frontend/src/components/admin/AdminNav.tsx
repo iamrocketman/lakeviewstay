@@ -33,7 +33,7 @@ export function AdminNav({ user }: { user: { email: string; name: string | null;
       <div className="flex items-center justify-between p-4 lg:p-6">
         <Link href="/admin" className="flex items-center gap-2">
           <span className="rounded-lg bg-ivory p-1.5"><Image src="/brand/symbol-256.png" alt="" width={28} height={28} /></span>
-          <span className="font-display text-lg font-bold">IslamStay</span>
+          <span className="font-display text-lg font-bold">Lakeview Stay</span>
         </Link>
         <button className="lg:hidden" onClick={() => setOpen((o) => !o)} aria-label="Toggle menu" aria-expanded={open}>
           {open ? <X /> : <Menu />}

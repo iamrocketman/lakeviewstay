@@ -13,7 +13,7 @@ export type PublicSettings = Schemas["PublicSettings"];
 export type AmenityDto = Schemas["AmenityDto"];
 export type ReviewDto = Schemas["ReviewDto"];
 
-export const SESSION_COOKIE = "islamstay_session";
+export const SESSION_COOKIE = "lakeviewstay_session";
 
 function base() {
   return (process.env.API_INTERNAL_URL || "http://127.0.0.1:8080").replace(/\/$/, "");

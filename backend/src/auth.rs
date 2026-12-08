@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
-pub const SESSION_COOKIE: &str = "islamstay_session";
+pub const SESSION_COOKIE: &str = "lakeviewstay_session";
 
 pub async fn hash_password(password: String) -> AppResult<String> {
     tokio::task::spawn_blocking(move || {
@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn cookies() {
         let mut h = HeaderMap::new();
-        h.insert(header::COOKIE, "a=1; islamstay_session=tok123; b=2".parse().unwrap());
+        h.insert(header::COOKIE, "a=1; lakeviewstay_session=tok123; b=2".parse().unwrap());
         assert_eq!(cookie_value(&h, SESSION_COOKIE).as_deref(), Some("tok123"));
         assert!(session_cookie("t", 10, true).contains("HttpOnly; SameSite=Lax; Max-Age=10; Secure"));
         assert_ne!(new_token(), new_token());

@@ -71,7 +71,7 @@ export function BookingDetailView({ id }: { id: string }) {
     }
   }
 
-  const wa = whatsappLink(b.guestPhone, `Hello ${b.guestName}, this is IslamStay about your booking ${b.reference}.`);
+  const wa = whatsappLink(b.guestPhone, `Hello ${b.guestName}, this is Lakeview Stay about your booking ${b.reference}.`);
   return (
     <>
       <Link href="/admin/bookings" className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" /> Bookings</Link>

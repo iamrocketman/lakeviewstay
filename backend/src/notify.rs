@@ -75,7 +75,7 @@ fn layout(title: &str, intro: &str, rows: &[(String, String)], footer: &str) -> 
         .collect();
     let html = format!(
         "<div style=\"font-family:Inter,Arial,sans-serif;background:#F8F4EC;padding:24px\"><div style=\"max-width:560px;margin:auto;background:#fff;border-radius:16px;padding:28px\">\
-<div style=\"font-family:Montserrat,Arial,sans-serif;font-size:22px;font-weight:800;color:#202020\">Islam<span style=\"color:#B51F26\">Stay</span></div>\
+<div style=\"font-family:Montserrat,Arial,sans-serif;font-size:22px;font-weight:800;color:#202020\">Lakeview <span style=\"color:#B51F26\">Stay</span></div>\
 <h1 style=\"font-family:Montserrat,Arial,sans-serif;font-size:20px;color:#202020;margin:20px 0 8px\">{}</h1><p style=\"color:#444;line-height:1.6\">{}</p>\
 <table style=\"font-size:14px;margin:16px 0\">{table}</table><p style=\"color:#777;font-size:13px;line-height:1.6\">{}</p></div></div>",
         esc(title),
@@ -132,7 +132,7 @@ pub async fn booking_requested(m: &Mailer, pool: &PgPool, b: &Booking) {
     let c = contact(pool).await;
     let (html, text) = layout(
         "We received your booking request",
-        &format!("Hello {}, thank you for choosing IslamStay. Your request is PENDING — the dates are not reserved until we confirm. We will contact you shortly.", b.guest_name),
+        &format!("Hello {}, thank you for choosing Lakeview Stay. Your request is PENDING — the dates are not reserved until we confirm. We will contact you shortly.", b.guest_name),
         &rows(b, &p),
         &format!("Keep your reference {}. Check its status at {}/booking/status.{}", b.reference, m.site_url, if c.phone.is_empty() { String::new() } else { format!(" Questions? Call or WhatsApp {}.", c.phone) }),
     );

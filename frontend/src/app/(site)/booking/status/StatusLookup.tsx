@@ -43,7 +43,7 @@ export function StatusLookup() {
       <form onSubmit={submit} className="card mt-8 space-y-4 p-6">
         <div>
           <label className="label" htmlFor="ref">Booking reference</label>
-          <input id="ref" name="reference" required maxLength={20} autoComplete="off" placeholder="IS-XXXXXXXX" className="field font-mono uppercase" />
+          <input id="ref" name="reference" required maxLength={20} autoComplete="off" placeholder="LS-XXXXXXXX" className="field font-mono uppercase" />
         </div>
         <div>
           <label className="label" htmlFor="em">Email</label>

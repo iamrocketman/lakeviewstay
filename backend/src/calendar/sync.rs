@@ -277,14 +277,14 @@ pub async fn build_property_export(pool: &PgPool, token: &str) -> sqlx::Result<O
     .await?;
     let mut events: Vec<ExportEvent> = bookings
         .into_iter()
-        .map(|(id, s, e, stamp)| ExportEvent { uid: format!("booking-{id}@islamstay"), start: s, end: e, summary: "Reserved (IslamStay direct booking)".into(), stamp })
+        .map(|(id, s, e, stamp)| ExportEvent { uid: format!("booking-{id}@lakeviewstay"), start: s, end: e, summary: "Reserved (Lakeview Stay direct booking)".into(), stamp })
         .collect();
     events.extend(blocks.into_iter().map(|(id, s, e, stamp)| ExportEvent {
-        uid: format!("block-{id}@islamstay"),
+        uid: format!("block-{id}@lakeviewstay"),
         start: s,
         end: e,
-        summary: "Not available (IslamStay)".into(),
+        summary: "Not available (Lakeview Stay)".into(),
         stamp,
     }));
-    Ok(Some(build_ics(&format!("IslamStay – {name}"), &events)))
+    Ok(Some(build_ics(&format!("Lakeview Stay – {name}"), &events)))
 }

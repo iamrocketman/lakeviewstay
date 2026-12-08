@@ -394,7 +394,7 @@ pub async fn ical_export(State(s): State<AppState>, Path(token): Path<String>) -
         [
             (header::CONTENT_TYPE, "text/calendar; charset=utf-8"),
             (header::CACHE_CONTROL, "no-store"),
-            (header::CONTENT_DISPOSITION, "inline; filename=\"islamstay.ics\""),
+            (header::CONTENT_DISPOSITION, "inline; filename=\"lakeviewstay.ics\""),
         ],
         ics,
     )

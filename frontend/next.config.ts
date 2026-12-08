@@ -8,7 +8,7 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
 ];
 
-// Server-only: where the Rust API lives (e.g. https://islamstay-api.fly.dev). Never NEXT_PUBLIC_.
+// Server-only: where the Rust API lives (e.g. https://lakeviewstay-api.fly.dev). Never NEXT_PUBLIC_.
 const API = (process.env.API_INTERNAL_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
 
 const nextConfig: NextConfig = {

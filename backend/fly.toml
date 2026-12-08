@@ -1,5 +1,5 @@
-# Fly.io config for the IslamStay API. Set secrets with `fly secrets set` (see README).
-app = "islamstay-api"          # change to your app name
+# Fly.io config for the Lakeview Stay API. Set secrets with `fly secrets set` (see README).
+app = "lakeviewstay-api"          # change to your app name
 primary_region = "sin"          # Singapore: closest Fly region to Dhaka
 
 [build]

@@ -104,7 +104,7 @@ pub fn build_client() -> reqwest::Client {
         .https_only(true)
         .timeout(Duration::from_secs(15))
         .connect_timeout(Duration::from_secs(8))
-        .user_agent("IslamStay-CalendarSync/1.0")
+        .user_agent("LakeviewStay-CalendarSync/1.0")
         .dns_resolver(Arc::new(PublicOnlyResolver))
         .build()
         .expect("http client")

@@ -41,7 +41,7 @@ pub fn build_ics(calendar_name: &str, events: &[ExportEvent]) -> String {
     let mut lines = vec![
         "BEGIN:VCALENDAR".to_string(),
         "VERSION:2.0".into(),
-        "PRODID:-//IslamStay//Availability Calendar//EN".into(),
+        "PRODID:-//Lakeview Stay//Availability Calendar//EN".into(),
         "CALSCALE:GREGORIAN".into(),
         "METHOD:PUBLISH".into(),
         format!("X-WR-CALNAME:{}", escape_text(calendar_name)),
@@ -73,10 +73,10 @@ mod tests {
         let ics = build_ics(
             "Test, Calendar with a really long name that will certainly need folding over the limit",
             &[ExportEvent {
-                uid: "booking-1@islamstay".into(),
+                uid: "booking-1@lakeviewstay".into(),
                 start: "2030-02-01".parse().unwrap(),
                 end: "2030-02-04".parse().unwrap(),
-                summary: "Reserved (IslamStay direct booking)".into(),
+                summary: "Reserved (Lakeview Stay direct booking)".into(),
                 stamp: "2030-01-01T00:00:00Z".parse().unwrap(),
             }],
         );
@@ -87,6 +87,6 @@ mod tests {
         assert_eq!(r.events.len(), 1);
         assert_eq!(r.events[0].start.to_string(), "2030-02-01");
         assert_eq!(r.events[0].end.to_string(), "2030-02-04");
-        assert_eq!(r.events[0].summary, "Reserved (IslamStay direct booking)");
+        assert_eq!(r.events[0].summary, "Reserved (Lakeview Stay direct booking)");
     }
 }

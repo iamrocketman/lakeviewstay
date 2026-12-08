@@ -1,4 +1,4 @@
-//! IslamStay API — modular monolith. Rust owns all business logic and data access.
+//! Lakeview Stay API — modular monolith. Rust owns all business logic and data access.
 pub mod auth;
 pub mod booking;
 pub mod calendar;

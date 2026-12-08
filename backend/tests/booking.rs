@@ -6,8 +6,8 @@ mod common;
 
 use common::*;
 use futures_util::future::join_all;
-use islamstay_api::booking::service::{cancel_booking, confirm_booking, create_booking, Source};
-use islamstay_api::error::AppError;
+use lakeviewstay_api::booking::service::{cancel_booking, confirm_booking, create_booking, Source};
+use lakeviewstay_api::error::AppError;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 
@@ -117,7 +117,7 @@ async fn server_side_rules(pool: PgPool) {
     let ok = create_booking(&pool, &stay(p, "2030-06-01", "2030-06-04"), Source::Website, false, now()).await.unwrap();
     assert_eq!(ok.nights, 3);
     assert_eq!(ok.total_amount, 3 * 5000 + 1000);
-    assert!(ok.reference.starts_with("IS-") && ok.reference.len() == 11);
+    assert!(ok.reference.starts_with("LS-") && ok.reference.len() == 11);
 
     // unpriced (placeholder) property: website requests refused, admin may still book
     let unpriced = make_property(&pool, PropOpts { nightly_price: 0, ..Default::default() }).await;
@@ -138,12 +138,12 @@ async fn exclusion_constraint_rejects_overlap_even_without_app_checks(pool: PgPo
         .bind(b)
         .bind(status)
     };
-    ins("IS-RAW00001", "2030-07-01", "2030-07-03", "CONFIRMED").execute(&pool).await.unwrap();
-    let err = ins("IS-RAW00002", "2030-07-02", "2030-07-04", "CONFIRMED").execute(&pool).await.unwrap_err();
-    assert_eq!(islamstay_api::error::sqlstate(&err).as_deref(), Some("23P01"));
+    ins("LS-RAW00001", "2030-07-01", "2030-07-03", "CONFIRMED").execute(&pool).await.unwrap();
+    let err = ins("LS-RAW00002", "2030-07-02", "2030-07-04", "CONFIRMED").execute(&pool).await.unwrap_err();
+    assert_eq!(lakeviewstay_api::error::sqlstate(&err).as_deref(), Some("23P01"));
     // pending may overlap (pending does not hold dates)
-    ins("IS-RAW00003", "2030-07-02", "2030-07-04", "PENDING").execute(&pool).await.unwrap();
+    ins("LS-RAW00003", "2030-07-02", "2030-07-04", "PENDING").execute(&pool).await.unwrap();
     // and confirming that pending one via raw UPDATE is also rejected by the DB
-    let err = sqlx::query("UPDATE bookings SET status = 'CONFIRMED' WHERE reference = 'IS-RAW00003'").execute(&pool).await.unwrap_err();
-    assert_eq!(islamstay_api::error::sqlstate(&err).as_deref(), Some("23P01"));
+    let err = sqlx::query("UPDATE bookings SET status = 'CONFIRMED' WHERE reference = 'LS-RAW00003'").execute(&pool).await.unwrap_err();
+    assert_eq!(lakeviewstay_api::error::sqlstate(&err).as_deref(), Some("23P01"));
 }

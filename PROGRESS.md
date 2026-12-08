@@ -1,4 +1,4 @@
-# IslamStay build progress (working notes)
+# Lakeview Stay build progress (working notes)
 
 ## ARCHITECTURE PIVOT (user request, mid-build)
 Backend = Rust (Axum 0.8, Tokio, SQLx 0.9, Argon2, tower-http, tracing, utoipa 6) in `backend/`.

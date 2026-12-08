@@ -73,7 +73,7 @@ pub enum Source {
 const REF_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
 
 pub fn generate_reference() -> String {
-    let mut s = String::from("IS-");
+    let mut s = String::from("LS-");
     for _ in 0..8 {
         s.push(REF_ALPHABET[rand::random_range(0..REF_ALPHABET.len())] as char);
     }
@@ -277,7 +277,7 @@ mod tests {
     fn reference_format() {
         let r = super::generate_reference();
         assert_eq!(r.len(), 11);
-        assert!(r.starts_with("IS-"));
+        assert!(r.starts_with("LS-"));
         assert!(r[3..].bytes().all(|b| super::REF_ALPHABET.contains(&b)));
     }
 }

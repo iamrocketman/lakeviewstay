@@ -18,7 +18,7 @@ const FB = "M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-
 const IG = "M12 2.2c3.2 0 3.6 0 4.8.1 3.3.1 4.8 1.7 4.9 4.9.1 1.3.1 1.6.1 4.8s0 3.6-.1 4.8c-.1 3.2-1.7 4.8-4.9 4.9-1.3.1-1.6.1-4.8.1s-3.6 0-4.8-.1c-3.3-.1-4.8-1.7-4.9-4.9C2.2 15.6 2.2 15.2 2.2 12s0-3.6.1-4.8C2.4 3.9 3.9 2.4 7.2 2.3c1.2-.1 1.6-.1 4.8-.1zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 8.2A3.2 3.2 0 1 1 12 8.8a3.2 3.2 0 0 1 0 6.4zm5.2-9.6a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z";
 
 export function Footer({ s }: { s: PublicSettings }) {
-  const wa = whatsappLink(s.whatsapp, "Hello IslamStay, I'd like to ask about a stay.");
+  const wa = whatsappLink(s.whatsapp, "Hello Lakeview Stay, I'd like to ask about a stay.");
   return (
     <footer className="mt-auto bg-charcoal text-white/80">
       <div className="container-page grid gap-12 py-16 md:grid-cols-[1.3fr_1fr_1fr]">
@@ -30,8 +30,8 @@ export function Footer({ s }: { s: PublicSettings }) {
             Furnished apartments in Uttara, Dhaka. Book directly with us for clear pricing and a personal welcome.
           </p>
           <div className="mt-6 flex gap-2">
-            {s.facebookUrl && <Social href={s.facebookUrl} label="IslamStay on Facebook" path={FB} />}
-            {s.instagramUrl && <Social href={s.instagramUrl} label="IslamStay on Instagram" path={IG} />}
+            {s.facebookUrl && <Social href={s.facebookUrl} label="Lakeview Stay on Facebook" path={FB} />}
+            {s.instagramUrl && <Social href={s.instagramUrl} label="Lakeview Stay on Instagram" path={IG} />}
           </div>
         </div>
         <div>

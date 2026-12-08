@@ -5,7 +5,7 @@ import { MobileNav } from "./MobileNav";
 
 const NAV = [
   { href: "/properties", label: "Apartments" },
-  { href: "/#why", label: "Why IslamStay" },
+  { href: "/#why", label: "Why Lakeview Stay" },
   { href: "/#location", label: "Location" },
   { href: "/#faq", label: "FAQ" },
   { href: "/booking/status", label: "My booking" },

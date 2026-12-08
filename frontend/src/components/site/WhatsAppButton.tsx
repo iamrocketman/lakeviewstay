@@ -1,14 +1,14 @@
 import { whatsappLink } from "@/lib/whatsapp";
 
 export function WhatsAppButton({ number, message }: { number: string; message?: string }) {
-  const href = whatsappLink(number, message ?? "Hello IslamStay, I'd like to ask about a stay.");
+  const href = whatsappLink(number, message ?? "Hello Lakeview Stay, I'd like to ask about a stay.");
   if (!href) return null;
   return (
     <a
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label="Chat with IslamStay on WhatsApp"
+      aria-label="Chat with Lakeview Stay on WhatsApp"
       className="fixed bottom-5 right-5 z-40 grid size-14 place-items-center rounded-full bg-[#25D366] text-white shadow-float transition hover:scale-105"
     >
       <svg viewBox="0 0 24 24" className="size-7 fill-current" aria-hidden>

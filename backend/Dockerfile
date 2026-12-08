@@ -15,9 +15,9 @@ RUN touch src/main.rs src/lib.rs && cargo build --release --locked
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata \
  && rm -rf /var/lib/apt/lists/* && useradd --system --uid 10001 app
-COPY --from=build /app/target/release/islamstay-api /usr/local/bin/islamstay-api
+COPY --from=build /app/target/release/lakeviewstay-api /usr/local/bin/lakeviewstay-api
 USER app
 ENV PORT=8080 LOG_FORMAT=json RUST_LOG=info,tower_http=info,sqlx=warn
 EXPOSE 8080
 # Runs migrations on start, then serves the API and the calendar sync scheduler.
-CMD ["islamstay-api", "serve"]
+CMD ["lakeviewstay-api", "serve"]

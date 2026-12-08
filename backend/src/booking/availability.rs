@@ -110,7 +110,7 @@ pub async fn unavailable_ranges(conn: &mut PgConnection, property_id: Uuid, from
 /// released at COMMIT/ROLLBACK (also safe behind a transaction-mode pooler).
 pub async fn lock_property_calendar(conn: &mut PgConnection, property_id: Uuid) -> sqlx::Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))::text")
-        .bind(format!("islamstay:property:{property_id}"))
+        .bind(format!("lakeviewstay:property:{property_id}"))
         .execute(conn)
         .await?;
     Ok(())

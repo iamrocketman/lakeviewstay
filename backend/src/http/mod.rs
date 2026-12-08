@@ -26,7 +26,7 @@ use crate::state::AppState;
 
 #[derive(OpenApi)]
 #[openapi(
-    info(title = "IslamStay API", version = "1.0.0", description = "Booking, availability and Airbnb iCal synchronisation for IslamStay. Dates are YYYY-MM-DD; ranges are half-open [start, end)."),
+    info(title = "Lakeview Stay API", version = "1.0.0", description = "Booking, availability and Airbnb iCal synchronisation for Lakeview Stay. Dates are YYYY-MM-DD; ranges are half-open [start, end)."),
     paths(
         public::health, public::settings, public::list_properties, public::get_property, public::get_availability, public::get_quote,
         public::amenities, public::reviews, public::request_booking, public::lookup_booking, public::ical_export, public::image,
@@ -69,7 +69,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/ical/{token}", get(public::ical_export))
         .route("/api/images/{id}", get(public::image))
         // The spec lists admin routes, so it is only served to signed-in administrators.
-        // (Type generation uses `islamstay-api openapi` instead.)
+        // (Type generation uses `lakeviewstay-api openapi` instead.)
         .route("/api/openapi.json", get(openapi_json));
 
     let auth = Router::new()

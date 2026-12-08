@@ -4,11 +4,11 @@ use std::sync::Mutex;
 
 use common::*;
 use futures_util::future::BoxFuture;
-use islamstay_api::booking::service::{create_booking, Source};
-use islamstay_api::calendar::fetch::{FeedFetchError, FeedSource};
-use islamstay_api::calendar::parse::parse_ics;
-use islamstay_api::calendar::sync::{build_property_export, sync_calendar};
-use islamstay_api::dates::DEFAULT_TZ;
+use lakeviewstay_api::booking::service::{create_booking, Source};
+use lakeviewstay_api::calendar::fetch::{FeedFetchError, FeedSource};
+use lakeviewstay_api::calendar::parse::parse_ics;
+use lakeviewstay_api::calendar::sync::{build_property_export, sync_calendar};
+use lakeviewstay_api::dates::DEFAULT_TZ;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -103,21 +103,21 @@ async fn flags_imported_reservations_overlapping_direct_bookings(pool: PgPool) {
 async fn export_contains_confirmed_and_blocks_only(pool: PgPool) {
     let p = make_property(&pool, PropOpts::default()).await;
     let soon: chrono::DateTime<chrono::Utc> = chrono::Utc::now();
-    let today = islamstay_api::dates::today_in(DEFAULT_TZ, soon);
-    let a = islamstay_api::dates::add_days(today, 10);
+    let today = lakeviewstay_api::dates::today_in(DEFAULT_TZ, soon);
+    let a = lakeviewstay_api::dates::add_days(today, 10);
     let mut conf = stay(p, "2000-01-01", "2000-01-02");
     conf.check_in = a;
-    conf.check_out = islamstay_api::dates::add_days(a, 3);
+    conf.check_out = lakeviewstay_api::dates::add_days(a, 3);
     create_booking(&pool, &conf, Source::Admin, true, soon).await.unwrap();
     let mut pend = conf.clone();
-    pend.check_in = islamstay_api::dates::add_days(a, 20);
-    pend.check_out = islamstay_api::dates::add_days(a, 22);
+    pend.check_in = lakeviewstay_api::dates::add_days(a, 20);
+    pend.check_out = lakeviewstay_api::dates::add_days(a, 22);
     create_booking(&pool, &pend, Source::Website, false, soon).await.unwrap();
-    let bs = islamstay_api::dates::add_days(a, 40);
+    let bs = lakeviewstay_api::dates::add_days(a, 40);
     sqlx::query("INSERT INTO blocked_dates (property_id, start_date, end_date) VALUES ($1, $2, $3)")
         .bind(p)
         .bind(bs)
-        .bind(islamstay_api::dates::add_days(bs, 2))
+        .bind(lakeviewstay_api::dates::add_days(bs, 2))
         .execute(&pool)
         .await
         .unwrap();
@@ -129,7 +129,7 @@ async fn export_contains_confirmed_and_blocks_only(pool: PgPool) {
     let ics = build_property_export(&pool, &token).await.unwrap().unwrap();
     let evs = parse_ics(&ics, DEFAULT_TZ).unwrap().events;
     let ranges: Vec<_> = evs.iter().map(|e| (e.start, e.end)).collect();
-    assert_eq!(ranges, vec![(conf.check_in, conf.check_out), (bs, islamstay_api::dates::add_days(bs, 2))]);
+    assert_eq!(ranges, vec![(conf.check_in, conf.check_out), (bs, lakeviewstay_api::dates::add_days(bs, 2))]);
     assert!(!ics.contains("g@example.com") && !ics.contains("Test Guest"));
     assert!(build_property_export(&pool, "wrong").await.unwrap().is_none());
 }

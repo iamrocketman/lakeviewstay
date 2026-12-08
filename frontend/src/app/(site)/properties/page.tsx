@@ -8,7 +8,7 @@ import { apiGet, type AmenityDto, type PublicProperty } from "@/lib/api";
 
 export const metadata: Metadata = {
   title: "Furnished Apartments in Uttara, Dhaka",
-  description: "Browse IslamStay's furnished apartments in Uttara, Dhaka. Check availability, compare prices in BDT and send a booking request.",
+  description: "Browse Lakeview Stay's furnished apartments in Uttara, Dhaka. Check availability, compare prices in BDT and send a booking request.",
   alternates: { canonical: "/properties" },
 };
 

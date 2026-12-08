@@ -1,19 +1,19 @@
-//! IslamStay API binary.
+//! Lakeview Stay API binary.
 //!
-//!   islamstay-api                 run migrations, start the server and the sync scheduler
-//!   islamstay-api migrate         apply database migrations and exit
-//!   islamstay-api seed            insert amenities and placeholder properties (idempotent)
-//!   islamstay-api create-admin    create/reset an admin from ADMIN_EMAIL / ADMIN_PASSWORD
-//!   islamstay-api sync            run one calendar sync and exit
-//!   islamstay-api openapi         print the OpenAPI document
+//!   lakeviewstay-api                 run migrations, start the server and the sync scheduler
+//!   lakeviewstay-api migrate         apply database migrations and exit
+//!   lakeviewstay-api seed            insert amenities and placeholder properties (idempotent)
+//!   lakeviewstay-api create-admin    create/reset an admin from ADMIN_EMAIL / ADMIN_PASSWORD
+//!   lakeviewstay-api sync            run one calendar sync and exit
+//!   lakeviewstay-api openapi         print the OpenAPI document
 
 use std::sync::Arc;
 
-use islamstay_api::calendar::fetch::{FeedSource, HttpFeedSource};
-use islamstay_api::config::Config;
-use islamstay_api::notify::Mailer;
-use islamstay_api::state::AppState;
-use islamstay_api::{auth, calendar, http, seed};
+use lakeviewstay_api::calendar::fetch::{FeedSource, HttpFeedSource};
+use lakeviewstay_api::config::Config;
+use lakeviewstay_api::notify::Mailer;
+use lakeviewstay_api::state::AppState;
+use lakeviewstay_api::{auth, calendar, http, seed};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 use utoipa::OpenApi;
@@ -79,7 +79,7 @@ async fn main() -> anyhow::Result<()> {
             }
             let app = http::router(state);
             let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
-            tracing::info!(addr = %cfg.bind_addr, "IslamStay API listening");
+            tracing::info!(addr = %cfg.bind_addr, "Lakeview Stay API listening");
             axum::serve(listener, app).with_graceful_shutdown(shutdown()).await?;
         }
         other => anyhow::bail!("unknown command: {other}"),

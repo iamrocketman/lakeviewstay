@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "IslamStay API",
-    "description": "Booking, availability and Airbnb iCal synchronisation for IslamStay. Dates are YYYY-MM-DD; ranges are half-open [start, end).",
+    "title": "Lakeview Stay API",
+    "description": "Booking, availability and Airbnb iCal synchronisation for Lakeview Stay. Dates are YYYY-MM-DD; ranges are half-open [start, end).",
     "license": {
       "name": ""
     },

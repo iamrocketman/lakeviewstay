@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 use chrono::{DateTime, NaiveDate, Utc};
-use islamstay_api::booking::service::NewBooking;
+use lakeviewstay_api::booking::service::NewBooking;
 use sqlx::PgPool;
 use uuid::Uuid;
 

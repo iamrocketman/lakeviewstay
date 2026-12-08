@@ -13,8 +13,9 @@
   --color-slate: #777777;
   --color-line: #e6dfd2;
 
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-montserrat), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
 
   --shadow-card: 0 1px 2px rgb(32 32 32 / 0.04), 0 8px 24px -12px rgb(32 32 32 / 0.18);
   --shadow-float: 0 24px 60px -20px rgb(32 32 32 / 0.35);
@@ -32,7 +33,6 @@
     background: var(--color-ivory);
     color: var(--color-charcoal);
     font-family: var(--font-sans);
-    font-feature-settings: "cv11", "ss01";
     @apply bg-background text-foreground;
   }
   h1, h2, h3, h4 { font-family: var(--font-display); letter-spacing: -0.02em; }
@@ -113,7 +113,7 @@
 }
 
 :root {
-  /* shadcn/ui tokens mapped to the IslamStay brand */
+  /* shadcn/ui tokens mapped to the Lakeview Stay brand */
   --radius: 0.75rem;
   --background: #f8f4ec;
   --foreground: #202020;

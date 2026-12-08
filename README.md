@@ -1,4 +1,4 @@
-# IslamStay
+# Lakeview Stay
 
 *Stay Comfortably. Feel at Home.* A direct-booking website for furnished apartments in Uttara, Dhaka. It includes an owner dashboard and Airbnb calendar synchronisation (iCal).
 
@@ -6,7 +6,7 @@
 
 **Home page**
 
-![IslamStay home page](docs/screenshots/home.png)
+![Lakeview Stay home page](docs/screenshots/home.png)
 
 | Apartments | Apartment details |
 |---|---|
@@ -35,7 +35,7 @@ Browser ──► Next.js (Vercel) ──/api/* rewrite──► Rust API (Fly.i
 
 - **Modular monolith in Rust.** All business logic, validation, authorisation and database access is in `backend/`. Its modules are `booking` (rules, availability, transactional service), `calendar` (iCal parse, export, SSRF-safe fetch, sync, scheduler), `auth`, `security` (rate limits, CSRF, audit), `notify` (email) and `http` (REST handlers and OpenAPI).
 - **The frontend contains no backend logic.** Server components call the API with `fetch`, and browser code calls same-origin `/api/*`, which Next rewrites to the API. Because of that rewrite, the admin session cookie is first-party, the browser never learns the API's address, and the backend's Origin check sees the site's own origin. No database credentials exist in the frontend.
-- **OpenAPI.** The spec is served at `GET /api/openapi.json` (signed-in admins only, since it lists the admin routes), or run `islamstay-api openapi`. The frontend's TypeScript types are generated from it with `npm run gen:api`.
+- **OpenAPI.** The spec is served at `GET /api/openapi.json` (signed-in admins only, since it lists the admin routes), or run `lakeviewstay-api openapi`. The frontend's TypeScript types are generated from it with `npm run gen:api`.
 
 ### Booking correctness (the core guarantee)
 
@@ -77,7 +77,7 @@ Tests prove this against a real PostgreSQL. In `backend/tests/booking.rs`, 20 co
 
 ## Database schema
 
-Migrations are in `backend/migrations/` and are applied automatically on server start, or with `islamstay-api migrate`.
+Migrations are in `backend/migrations/` and are applied automatically on server start, or with `lakeviewstay-api migrate`.
 
 | Table | Purpose |
 |---|---|
@@ -113,13 +113,13 @@ Migrations are in `backend/migrations/` and are applied automatically on server 
 | `RESEND_API_KEY`, `EMAIL_FROM` | | Enables email through [Resend](https://resend.com); without them emails are skipped and logged |
 | `ADMIN_NOTIFICATION_EMAIL` | | Fallback recipient for new-request emails (Admin → Settings takes precedence) |
 | `DB_MAX_CONNECTIONS`, `PORT`, `RUST_LOG`, `LOG_FORMAT` | | Default 10, 8080, info, text (use `json` in production) |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | | Only read by `islamstay-api create-admin` |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | | Only read by `lakeviewstay-api create-admin` |
 
 ### Frontend (`frontend/.env.local`, see `frontend/.env.example`)
 
 | Variable | Description |
 |---|---|
-| `API_INTERNAL_URL` | **Server-only** URL of the Rust API (e.g. `https://islamstay-api.fly.dev`). Used by server components and the `/api/*` rewrite |
+| `API_INTERNAL_URL` | **Server-only** URL of the Rust API (e.g. `https://lakeviewstay-api.fly.dev`). Used by server components and the `/api/*` rewrite |
 | `NEXT_PUBLIC_SITE_URL` | Public site URL for canonical links, the sitemap and Open Graph |
 
 Never commit `.env` files. `.gitignore` excludes every `.env*` file except the `.env.example` files.
@@ -173,10 +173,10 @@ cd backend
 fly launch --no-deploy --copy-config      # pick an app name; update `app` in fly.toml
 fly secrets set DATABASE_URL='postgres://…neon.tech/…?sslmode=require' \
   SITE_URL='https://your-domain.com' COOKIE_SECURE=true \
-  RESEND_API_KEY='…' EMAIL_FROM='IslamStay <bookings@your-domain.com>'
+  RESEND_API_KEY='…' EMAIL_FROM='Lakeview Stay <bookings@your-domain.com>'
 fly deploy
-fly ssh console -C "islamstay-api seed"                 # once
-fly ssh console -C "sh -c 'ADMIN_EMAIL=you@… ADMIN_PASSWORD=… islamstay-api create-admin'"
+fly ssh console -C "lakeviewstay-api seed"                 # once
+fly ssh console -C "sh -c 'ADMIN_EMAIL=you@… ADMIN_PASSWORD=… lakeviewstay-api create-admin'"
 ```
 
 **Railway:** create a service from `backend/` (it uses `backend/Dockerfile` and `railway.json`), add the same variables, and keep **one replica**. If you scale out, set `DISABLE_SCHEDULER=1` on all but one replica, although the advisory lock already prevents overlapping syncs. Run the `seed` and `create-admin` commands once from the Railway shell.
