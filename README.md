@@ -2,6 +2,22 @@
 
 *Stay Comfortably. Feel at Home.* A direct-booking website for furnished apartments in Uttara, Dhaka. It includes an owner dashboard and Airbnb calendar synchronisation (iCal).
 
+## Screenshots
+
+**Home page**
+
+![IslamStay home page](docs/screenshots/home.png)
+
+| Apartments | Apartment details |
+|---|---|
+| ![Apartment list with filters](docs/screenshots/properties.png) | ![Apartment details page](docs/screenshots/property.png) |
+
+**Owner sign-in** (the admin dashboard is behind this login)
+
+![Owner sign-in page](docs/screenshots/admin-login.png)
+
+*Screenshots are from local development with the seeded placeholder apartments.*
+
 ```
 backend/    Rust API: Axum, Tokio, SQLx (PostgreSQL), Argon2, tower-http, tracing, utoipa
 frontend/   Next.js 16 App Router site and admin UI: TypeScript, Tailwind 4, shadcn/ui, Lucide
