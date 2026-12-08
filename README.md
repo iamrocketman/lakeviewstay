@@ -70,9 +70,9 @@ Tests prove this against a real PostgreSQL. In `backend/tests/booking.rs`, 20 co
 
 ### Guest accounts
 
-- Customers create an account with name, email, optional phone and a password (at least 10 characters). They must click the link in a **verification email** before they can sign in. Password reset works by emailed link (valid 1 hour, single use) and signs the account out everywhere.
+- Customers create an account with name, email, optional phone and a password (at least 10 characters). Before they can sign in they open the link in a **verification email** and enter their password. Requiring both the inbox and the password means someone who signs up with another person's email can't take the account over when the real owner clicks the link; the owner reclaims the address with "forgot password". Password reset works by emailed link (valid 1 hour, single use) and signs the account out everywhere.
 - **My account** (`/account`) lists upcoming stays and past or cancelled ones. Each booking page shows the dates with check-in and check-out times, nights and guests, the price breakdown, payment status, house rules, the location and contact options. A private street address and map pin appear only once the booking is confirmed.
-- Bookings show up if they were made while signed in **or** with the same email before the account existed. Because sign-in needs a verified email, registering someone else's address never reveals their bookings.
+- Bookings show up if they were made while signed in **or** with the same email before the account existed. Because sign-in needs an email verified with both the link and the password, registering someone else's address never reveals their bookings.
 - Guests can **withdraw a pending request** themselves. Confirmed bookings still go through the owner. The guest and the owner's notification address are emailed, and the action is in the audit log.
 - **Faster booking:** when signed in, the booking form fills in name and phone, books under the account email, and links the request to the account.
 - Guest accounts are completely separate from owner and staff accounts: their own tables (`guests`, `guest_sessions`, `guest_tokens`), their own `lakeviewstay_guest` cookie, and routes under `/api/account/*`. A guest session is rejected by every admin route.

@@ -110,6 +110,18 @@ pub async fn issue_token(pool: &PgPool, guest_id: Uuid, purpose: &str, ttl: Dura
     Ok(token)
 }
 
+/// The guest a still-valid token belongs to, without using it up.
+pub async fn peek_token(pool: &PgPool, token: &str, purpose: &str) -> AppResult<Option<Uuid>> {
+    if token.is_empty() || token.len() > 200 {
+        return Ok(None);
+    }
+    Ok(sqlx::query_scalar("SELECT guest_id FROM guest_tokens WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()")
+        .bind(token_hash(token))
+        .bind(purpose)
+        .fetch_optional(pool)
+        .await?)
+}
+
 /// Mark a token used and return its guest, or None if unknown, used, expired or the wrong kind.
 pub async fn consume_token(pool: &PgPool, token: &str, purpose: &str) -> AppResult<Option<Uuid>> {
     if token.is_empty() || token.len() > 200 {

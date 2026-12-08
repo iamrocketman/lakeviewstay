@@ -7,7 +7,7 @@ export default async function VerifyPage({ searchParams }: PageProps<"/account/v
   const t = (await searchParams).token;
   const token = (Array.isArray(t) ? t[0] : t) ?? "";
   return (
-    <AuthCard eyebrow="My account" title="Confirm your email" intro="One click and your account is ready.">
+    <AuthCard eyebrow="My account" title="Confirm your email" intro="Enter your password to confirm this email address and open your account.">
       <VerifyEmail token={token} />
     </AuthCard>
   );

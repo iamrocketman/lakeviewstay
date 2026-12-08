@@ -2,8 +2,9 @@
 //! password reset, profile, and the guest's own bookings.
 //!
 //! Which bookings belong to a guest: those made while signed in (`guest_id`) plus any with the
-//! guest's email. Only verified guests have sessions, so registering someone else's address
-//! never reveals their bookings.
+//! guest's email. Only verified guests have sessions, and verifying needs both the emailed link
+//! and the account password, so registering someone else's address never reveals their
+//! bookings (the real owner takes the address back with "forgot password").
 
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -127,20 +128,40 @@ pub async fn signup(State(s): State<AppState>, headers: HeaderMap, ApiJson(body)
 }
 
 #[derive(Deserialize, ToSchema)]
-pub struct TokenBody {
+pub struct VerifyBody {
     pub token: String,
+    /// The password chosen at sign-up. Required so that whoever confirms the inbox also owns
+    /// the password: otherwise someone could sign up with another person's email, wait for
+    /// them to click the link, and then sign in with their own password.
+    pub password: String,
 }
 
-/// Confirm the email address from the link, and sign in.
-#[utoipa::path(post, path = "/api/account/verify", operation_id = "account_post_verify", tag = "account", request_body = TokenBody,
-    responses((status = 200, body = GuestUser), (status = 400, body = crate::error::ErrorBody)))]
-pub async fn verify(State(s): State<AppState>, headers: HeaderMap, ApiJson(body): ApiJson<TokenBody>) -> AppResult<Response> {
-    let id = guest::consume_token(&s.pool, body.token.trim(), "VERIFY").await?.ok_or_else(invalid_link)?;
-    sqlx::query("UPDATE guests SET email_verified_at = COALESCE(email_verified_at, now()), last_login_at = now() WHERE id = $1").bind(id).execute(&s.pool).await?;
+/// Confirm the email address from the link (with the account password), and sign in.
+#[utoipa::path(post, path = "/api/account/verify", operation_id = "account_post_verify", tag = "account", request_body = VerifyBody,
+    responses((status = 200, body = GuestUser), (status = 400, body = crate::error::ErrorBody), (status = 401, description = "Wrong password; the link stays valid", body = crate::error::ErrorBody), (status = 429, body = crate::error::ErrorBody)))]
+pub async fn verify(State(s): State<AppState>, headers: HeaderMap, ApiJson(body): ApiJson<VerifyBody>) -> AppResult<Response> {
     let ip = util::ip(&headers, &s);
-    let token = guest::create_guest_session(&s.pool, id, ip.as_deref(), util::user_agent(&headers).as_deref()).await?;
+    if let Some(ip) = &ip {
+        enforce(&s.pool, &format!("guest:verify:ip:{ip}"), 20, 900, "Too many attempts. Please wait 15 minutes.").await?;
+    }
+    let token = body.token.trim();
+    let id = guest::peek_token(&s.pool, token, "VERIFY").await?.ok_or_else(invalid_link)?;
+    enforce(&s.pool, &format!("guest:verify:guest:{id}"), 10, 900, "Too many attempts. Please wait 15 minutes.").await?;
+    let hash: String = sqlx::query_scalar("SELECT password_hash FROM guests WHERE id = $1").bind(id).fetch_one(&s.pool).await?;
+    if body.password.len() > 200 || !auth::verify_password(body.password, hash).await {
+        return Err(AppError::new(
+            StatusCode::UNAUTHORIZED,
+            "INVALID_CREDENTIALS",
+            "That isn't the password chosen for this account. If you didn't sign up yourself, or forgot it, reset the password instead.",
+        )
+        .with_field("password"));
+    }
+    // Only now use up the link (guarded against double use).
+    guest::consume_token(&s.pool, token, "VERIFY").await?.filter(|g| *g == id).ok_or_else(invalid_link)?;
+    sqlx::query("UPDATE guests SET email_verified_at = COALESCE(email_verified_at, now()), last_login_at = now() WHERE id = $1").bind(id).execute(&s.pool).await?;
+    let session = guest::create_guest_session(&s.pool, id, ip.as_deref(), util::user_agent(&headers).as_deref()).await?;
     audit(&s.pool, None, "guest.verified", "Guest", Some(id.to_string()), None, ip.as_deref()).await;
-    Ok(signed_in(&s, &token, load_guest(&s, id).await?))
+    Ok(signed_in(&s, &session, load_guest(&s, id).await?))
 }
 
 #[derive(Deserialize, ToSchema)]

@@ -472,13 +472,13 @@
         "tags": [
           "account"
         ],
-        "summary": "Confirm the email address from the link, and sign in.",
+        "summary": "Confirm the email address from the link (with the account password), and sign in.",
         "operationId": "account_post_verify",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TokenBody"
+                "$ref": "#/components/schemas/VerifyBody"
               }
             }
           },
@@ -495,6 +495,25 @@
             }
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong password; the link stays valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -4929,17 +4948,6 @@
           }
         }
       },
-      "TokenBody": {
-        "type": "object",
-        "required": [
-          "token"
-        ],
-        "properties": {
-          "token": {
-            "type": "string"
-          }
-        }
-      },
       "UserBody": {
         "type": "object",
         "required": [
@@ -5017,6 +5025,22 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "VerifyBody": {
+        "type": "object",
+        "required": [
+          "token",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The password chosen at sign-up. Required so that whoever confirms the inbox also owns\nthe password: otherwise someone could sign up with another person's email, wait for\nthem to click the link, and then sign in with their own password."
+          },
+          "token": {
+            "type": "string"
           }
         }
       }

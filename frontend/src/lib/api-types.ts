@@ -201,7 +201,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Confirm the email address from the link, and sign in. */
+        /** Confirm the email address from the link (with the account password), and sign in. */
         post: operations["account_post_verify"];
         delete?: never;
         options?: never;
@@ -1705,9 +1705,6 @@ export interface components {
             /** Format: int32 */
             updated: number;
         };
-        TokenBody: {
-            token: string;
-        };
         UserBody: {
             email: string;
             name?: string | null;
@@ -1728,6 +1725,15 @@ export interface components {
         UserPatch: {
             isActive?: boolean | null;
             role?: string | null;
+        };
+        VerifyBody: {
+            /**
+             * @description The password chosen at sign-up. Required so that whoever confirms the inbox also owns
+             *     the password: otherwise someone could sign up with another person's email, wait for
+             *     them to click the link, and then sign in with their own password.
+             */
+            password: string;
+            token: string;
         };
     };
     responses: never;
@@ -2133,7 +2139,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TokenBody"];
+                "application/json": components["schemas"]["VerifyBody"];
             };
         };
         responses: {
@@ -2146,6 +2152,23 @@ export interface operations {
                 };
             };
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Wrong password; the link stays valid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

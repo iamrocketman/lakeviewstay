@@ -6,35 +6,52 @@ import { CheckCircle2, KeyRound, Loader2, MailCheck } from "lucide-react";
 import { api, ClientApiError } from "@/lib/client";
 import { FieldError, FormAlert } from "./AuthCard";
 
-/** Confirms the email from the link. Needs a click, so link scanners in mail apps can't use up the link. */
+/**
+ * Confirms the email from the link. Asks for the account password too: that proves the person
+ * with the inbox also chose the password (stops someone pre-registering another person's email).
+ * Needs a click, so link scanners in mail apps can't use up the link.
+ */
 export function VerifyEmail({ token }: { token: string }) {
   const [error, setError] = useState("");
+  const [wrongPassword, setWrongPassword] = useState(false);
   const [pending, setPending] = useState(false);
-  async function confirm() {
+  async function confirm(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
     setPending(true);
     setError("");
+    setWrongPassword(false);
     try {
-      await api("/api/account/verify", { json: { token } });
+      await api("/api/account/verify", { json: { token, password: f.get("password") } });
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload so server components see the changed session cookie
       window.location.assign("/account");
     } catch (err) {
+      setWrongPassword(err instanceof ClientApiError && err.status === 401);
       setError(err instanceof Error ? err.message : "Something went wrong.");
       setPending(false);
     }
   }
   if (!token) return <FormAlert msg="This link is incomplete. Please open the link from your email again." />;
   return (
-    <div className="space-y-4">
+    <form onSubmit={confirm} className="space-y-4">
+      <div>
+        <label className="label" htmlFor="password">Password</label>
+        <input id="password" name="password" type="password" required autoComplete="current-password" autoFocus className="field" aria-invalid={wrongPassword} />
+        <p className="mt-1 text-xs text-slate">The password you chose when you signed up.</p>
+      </div>
       <FormAlert msg={error} />
-      {error && (
+      {error && !wrongPassword && (
         <p className="text-sm text-charcoal/70">
           <Link href="/account/login" className="font-semibold text-brand hover:underline">Sign in</Link> to send a new confirmation link.
         </p>
       )}
-      <button onClick={confirm} className="btn btn-primary w-full" disabled={pending}>
+      <button className="btn btn-primary w-full" disabled={pending}>
         {pending ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />} Confirm my email
       </button>
-    </div>
+      <p className="text-center text-sm text-charcoal/70">
+        Forgot it, or didn&apos;t sign up yourself? <Link href="/account/forgot" className="font-semibold text-brand hover:underline">Reset the password</Link>
+      </p>
+    </form>
   );
 }
 

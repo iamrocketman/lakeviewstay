@@ -107,7 +107,7 @@ async fn signup_and_verify(app: &Router, outbox: &Outbox, email: &str) -> String
     let r = call(app, Method::POST, "/api/account/signup", Some(json!({"name": "Guest Person", "email": email, "password": "a-good-password"})), None).await;
     assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.text());
     let token = token_from_email(outbox, &email.to_lowercase(), "Confirm").await;
-    let r = call(app, Method::POST, "/api/account/verify", Some(json!({ "token": token })), None).await;
+    let r = call(app, Method::POST, "/api/account/verify", Some(json!({ "token": token, "password": "a-good-password" })), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
     r.cookie()
 }
@@ -157,14 +157,18 @@ async fn signup_verify_login_and_logout(pool: PgPool) {
     assert_eq!(call(&app, Method::POST, "/api/account/resend", Some(json!({"email": "rahim@example.com"})), None).await.status, StatusCode::ACCEPTED);
     let second = token_from_email(&outbox, "rahim@example.com", "Confirm").await;
     assert_ne!(first, second);
-    assert_eq!(call(&app, Method::POST, "/api/account/verify", Some(json!({"token": first})), None).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(call(&app, Method::POST, "/api/account/verify", Some(json!({"token": first, "password": "a-good-password"})), None).await.status, StatusCode::BAD_REQUEST);
 
-    let r = call(&app, Method::POST, "/api/account/verify", Some(json!({"token": second})), None).await;
+    // the link alone isn't enough: the password must match, and a wrong one doesn't use it up
+    let r = call(&app, Method::POST, "/api/account/verify", Some(json!({"token": second, "password": "not-the-password"})), None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert!(r.headers.get(header::SET_COOKIE).is_none());
+    let r = call(&app, Method::POST, "/api/account/verify", Some(json!({"token": second, "password": "a-good-password"})), None).await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.json()["email"], "rahim@example.com");
     assert_eq!(r.json()["phone"], "+8801712345678");
     // single use
-    assert_eq!(call(&app, Method::POST, "/api/account/verify", Some(json!({"token": second})), None).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(call(&app, Method::POST, "/api/account/verify", Some(json!({"token": second, "password": "a-good-password"})), None).await.status, StatusCode::BAD_REQUEST);
 
     let r = call(&app, Method::POST, "/api/account/login", Some(json!({"email": "RAHIM@example.com", "password": "a-good-password"})), None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text());
@@ -216,6 +220,43 @@ async fn unverified_signup_with_someone_elses_email_sees_nothing(pool: PgPool) {
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     assert!(r.headers.get(header::SET_COOKIE).is_none());
     assert_eq!(call(&app, Method::GET, "/api/account/bookings", None, None).await.status, StatusCode::UNAUTHORIZED);
+}
+
+/// An attacker registers the victim's email with the attacker's password. The victim gets the
+/// confirmation email and clicks it: that must not hand the account (and the victim's
+/// bookings) to the attacker's password.
+#[sqlx::test]
+async fn pre_registered_email_cannot_be_taken_over_when_the_owner_clicks_the_link(pool: PgPool) {
+    let (app, outbox) = app(&pool);
+    let p = make_property(&pool, PropOpts::default()).await;
+    insert_booking(&pool, p, "LS-VICTIM02", "victim@example.com", "CONFIRMED", "2031-03-01", "2031-03-04").await;
+    let r = call(&app, Method::POST, "/api/account/signup", Some(json!({"name": "Attacker", "email": "victim@example.com", "password": "attacker-password"})), None).await;
+    assert_eq!(r.status, StatusCode::ACCEPTED);
+
+    // the victim opens the link from their inbox but doesn't know the attacker's password
+    let token = token_from_email(&outbox, "victim@example.com", "Confirm").await;
+    for pw in ["victim-guesses-this", ""] {
+        let r = call(&app, Method::POST, "/api/account/verify", Some(json!({"token": token, "password": pw})), None).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    }
+    let verified: bool = sqlx::query_scalar("SELECT email_verified_at IS NOT NULL FROM guests WHERE email = 'victim@example.com'").fetch_one(&pool).await.unwrap();
+    assert!(!verified);
+    let r = call(&app, Method::POST, "/api/account/login", Some(json!({"email": "victim@example.com", "password": "attacker-password"})), None).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "still unverified, so the attacker can't sign in");
+
+    // the victim takes the address back with "forgot password"
+    call(&app, Method::POST, "/api/account/forgot", Some(json!({"email": "victim@example.com"})), None).await;
+    let reset = token_from_email(&outbox, "victim@example.com", "Reset").await;
+    let r = call(&app, Method::POST, "/api/account/reset", Some(json!({"token": reset, "password": "the-victims-password"})), None).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let victim = r.cookie();
+    let list = call(&app, Method::GET, "/api/account/bookings", None, Some(&victim)).await.json();
+    assert_eq!(list[0]["reference"], "LS-VICTIM02");
+    let r = call(&app, Method::POST, "/api/account/login", Some(json!({"email": "victim@example.com", "password": "attacker-password"})), None).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    // and the old confirmation link is useless to anyone now
+    let r = call(&app, Method::POST, "/api/account/verify", Some(json!({"token": token, "password": "attacker-password"})), None).await;
+    assert_ne!(r.status, StatusCode::OK);
 }
 
 #[sqlx::test]
