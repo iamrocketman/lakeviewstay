@@ -16,7 +16,7 @@
 
 ![Owner sign-in page](docs/screenshots/admin-login.png)
 
-*Screenshots are from local development with the seeded placeholder apartments.*
+*Screenshots are from local development. Floretta Apartments (Sector 10) has real photos and its address; the other listing is still a placeholder.*
 
 ```
 backend/    Rust API: Axum, Tokio, SQLx (PostgreSQL), Argon2, tower-http, tracing, utoipa

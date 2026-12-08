@@ -42,7 +42,8 @@ export default async function PropertyPage({ params, searchParams }: PageProps<"
   if (!p) notFound();
 
   const wa = whatsappLink(settings.whatsapp, `Hello IslamStay, I'm interested in ${p.name}.`);
-  const mapQuery = p.latitude != null && p.longitude != null ? `${p.latitude},${p.longitude}` : `${p.approxLocation || `${p.area}, ${p.city}`}, Bangladesh`;
+  const hasPin = p.latitude != null && p.longitude != null;
+  const mapQuery = hasPin ?`${p.latitude},${p.longitude}` : `${p.approxLocation || `${p.area}, ${p.city}`}, Bangladesh`;
   const avgRating = p.reviews.length ? p.reviews.reduce((a, r) => a + r.rating, 0) / p.reviews.length : null;
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 
@@ -138,11 +139,20 @@ export default async function PropertyPage({ params, searchParams }: PageProps<"
 
           <section aria-labelledby="map-h">
             <h2 id="map-h" className="text-2xl font-bold">Location</h2>
-            <p className="mt-2 text-sm text-charcoal/70">{p.approxLocation || `${p.area}, ${p.city}`}. The exact address is shared after your booking is confirmed.</p>
+            {hasPin ? (
+              <p className="mt-2 text-sm text-charcoal/70">
+                {p.approxLocation || `${p.area}, ${p.city}`}.{" "}
+                <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`} target="_blank" rel="noopener noreferrer" className="font-medium text-brand underline-offset-4 hover:underline">
+                  Open in Google Maps
+                </a>
+              </p>
+            ) : (
+              <p className="mt-2 text-sm text-charcoal/70">{p.approxLocation || `${p.area}, ${p.city}`}. The exact address is shared after your booking is confirmed.</p>
+            )}
             <div className="mt-4 overflow-hidden rounded-[1.5rem] border border-line">
               <iframe
-                title={`Map showing the area of ${p.name}`}
-                src={`https://www.google.com/maps?q=${encodeURIComponent(mapQuery)}&z=14&output=embed`}
+                title={hasPin ? `Map showing ${p.name}` : `Map showing the area of ${p.name}`}
+                src={`https://www.google.com/maps?q=${encodeURIComponent(mapQuery)}&z=${hasPin ? 17 : 14}&output=embed`}
                 className="h-[340px] w-full"
                 loading="lazy"
                 referrerPolicy="no-referrer-when-downgrade"

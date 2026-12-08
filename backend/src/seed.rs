@@ -47,13 +47,18 @@ pub async fn run(pool: &PgPool) -> anyhow::Result<()> {
         "No parties or events".into(),
         "Please respect neighbours: quiet hours 10 PM – 7 AM".into(),
     ];
-    for (slug, name, order) in [("uttara-apartment-1", "Uttara Apartment 1 (placeholder)", 1), ("uttara-apartment-2", "Uttara Apartment 2 (placeholder)", 2)] {
+    // (slug, name, sort order, public location text, street address, latitude/longitude)
+    const FLORETTA: &str = "House 1, Road 1A, Sector 10, Uttara, Dhaka, Bangladesh";
+    for (slug, name, order, location, address, coords) in [
+        ("uttara-apartment-1", "Uttara Apartment 1 (placeholder)", 1, "Uttara, Dhaka", "", None),
+        ("uttara-apartment-2", "Floretta Apartments, Sector 10", 2, FLORETTA, FLORETTA, Some((23.879215_f64, 90.387773_f64))),
+    ] {
         let id: Option<uuid::Uuid> = sqlx::query_scalar(
-            "INSERT INTO properties (slug, name, is_placeholder, summary, description, approx_location, nightly_price, house_rules, sort_order, ical_export_token)
+            "INSERT INTO properties (slug, name, is_placeholder, summary, description, approx_location, address_line, latitude, longitude, nightly_price, house_rules, sort_order, ical_export_token)
              VALUES ($1, $2, TRUE,
                      'PLACEHOLDER summary — replace with a one-line description of this apartment.',
                      'PLACEHOLDER description. Replace this text in the admin dashboard with an accurate description of the apartment: layout, furnishing, view, building facilities and what makes it comfortable.',
-                     'Uttara, Dhaka', 0, $3, $4, $5)
+                     $6, $7, $8, $9, 0, $3, $4, $5)
              ON CONFLICT (slug) DO NOTHING RETURNING id",
         )
         .bind(slug)
@@ -61,6 +66,10 @@ pub async fn run(pool: &PgPool) -> anyhow::Result<()> {
         .bind(&rules)
         .bind(order)
         .bind(new_token())
+        .bind(location)
+        .bind(address)
+        .bind(coords.map(|c: (f64, f64)| c.0))
+        .bind(coords.map(|c: (f64, f64)| c.1))
         .fetch_optional(pool)
         .await?;
         match id {
