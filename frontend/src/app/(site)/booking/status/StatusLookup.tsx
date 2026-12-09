@@ -6,7 +6,7 @@ import { Loader2, Search } from "lucide-react";
 import { api, ClientApiError, type Schemas } from "@/lib/client";
 import { formatDate } from "@/lib/dates";
 import { formatBDT } from "@/lib/pricing";
-import { BOOKING_STATUS as STATUS, PAYMENT_STATUS as PAYMENT } from "@/lib/booking-status";
+import { BOOKING_STATUS as STATUS, DEFAULT_STATUS, PAYMENT_STATUS as PAYMENT } from "@/lib/booking-status";
 
 type Status = Schemas["BookingStatusDto"];
 
@@ -30,7 +30,7 @@ export function StatusLookup() {
     }
   }
 
-  const s = result ? STATUS[result.status] ?? STATUS.PENDING : null;
+  const s = result ? STATUS[result.status] ?? DEFAULT_STATUS : null;
   return (
     <>
       <form onSubmit={submit} className="card mt-8 space-y-4 p-6">

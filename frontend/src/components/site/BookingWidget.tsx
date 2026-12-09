@@ -13,6 +13,7 @@ import { formatTime } from "@/lib/dates";
 
 export type WidgetProperty = {
   id: string;
+  slug: string;
   name: string;
   nightlyPrice: number;
   cleaningFee: number;
@@ -26,7 +27,7 @@ export type WidgetProperty = {
 type BookingActionState =
   | { status: "idle" }
   | { status: "error"; message: string; errors?: Record<string, string>; unavailable?: Range[] }
-  | { status: "success"; reference: string; checkIn: string; checkOut: string; nights: number; guests: number; total: number; email: string };
+  | { status: "success"; reference: string; checkIn: string; checkOut: string; nights: number; guests: number; total: number; deposit: number; balance: number; email: string };
 
 function rangeIsFree(unavailable: Range[], a: ISODate, b: ISODate) {
   return !unavailable.some((r) => r.start < b && a < r.end);
@@ -58,6 +59,23 @@ export function BookingWidget({
   // Signed-in guests: details filled in from their account, booking linked to it.
   const [account, setAccount] = useState<Schemas["GuestUser"] | null>(null);
   const pathname = usePathname();
+  // Deposit split comes from the server's quote (the rule lives there).
+  const [split, setSplit] = useState<{ key: string; deposit: number; balance: number } | null>(null);
+  useEffect(() => {
+    if (!checkIn || !checkOut) return;
+    const key = `${checkIn}_${checkOut}`;
+    let live = true;
+    const t = setTimeout(() => {
+      api<Schemas["QuoteDto"]>(`/api/properties/${encodeURIComponent(p.slug)}/quote?checkIn=${checkIn}&checkOut=${checkOut}`)
+        .then((q) => live && setSplit({ key, deposit: q.depositAmount, balance: q.balanceAmount }))
+        .catch(() => {});
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [checkIn, checkOut, p.slug]);
+  const currentSplit = split && split.key === `${checkIn}_${checkOut}` ? split : null;
   useEffect(() => {
     let live = true;
     api<Schemas["GuestUser"]>("/api/account/me")
@@ -94,7 +112,7 @@ export function BookingWidget({
           website: str("website") || null,
         },
       });
-      setState({ status: "success", reference: r.reference, checkIn: r.checkIn, checkOut: r.checkOut, nights: r.nights, guests: r.guests, total: r.totalAmount, email: str("guestEmail") });
+      setState({ status: "success", reference: r.reference, checkIn: r.checkIn, checkOut: r.checkOut, nights: r.nights, guests: r.guests, total: r.totalAmount, deposit: r.depositAmount, balance: r.balanceAmount, email: str("guestEmail") });
     } catch (err) {
       if (err instanceof ClientApiError) {
         const fresh = (err.data as { unavailable?: Range[] } | undefined)?.unavailable;
@@ -136,7 +154,7 @@ export function BookingWidget({
     return (
       <div className="card p-6" role="status">
         <CheckCircle2 className="size-10 text-emerald-600" aria-hidden />
-        <h2 className="mt-4 text-2xl font-extrabold">Request sent!</h2>
+        <h2 className="mt-4 text-2xl font-extrabold">Request sent</h2>
         <p className="mt-2 text-charcoal/75">
           Your booking reference is
         </p>
@@ -147,7 +165,8 @@ export function BookingWidget({
           <div className="flex justify-between"><dt className="text-slate">Estimated total</dt><dd className="font-semibold">{formatBDT(state.total)}</dd></div>
         </dl>
         <p className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
-          <strong>Status: pending.</strong> Your dates are not reserved until we confirm. We&apos;ll contact you shortly{state.email ? ` (we've also emailed ${state.email} if email is enabled)` : ""}.
+          <strong>Next step:</strong> we check your request. If the dates are free, we email{state.email ? ` ${state.email}` : " you"} a link to pay{" "}
+          {state.balance > 0 ? `the ${formatBDT(state.deposit)} deposit (the rest at check-in)` : formatBDT(state.deposit)} by bKash or Nagad. Your dates are reserved once you pay.
         </p>
         <div className="mt-5 flex flex-col gap-2">
           {account ? (
@@ -252,6 +271,14 @@ export function BookingWidget({
               <div className="flex justify-between"><dt>{formatBDT(p.nightlyPrice)} × {nights} night{nights > 1 ? "s" : ""}</dt><dd>{formatBDT(subtotal)}</dd></div>
               {p.cleaningFee > 0 && <div className="flex justify-between"><dt>Cleaning fee</dt><dd>{formatBDT(p.cleaningFee)}</dd></div>}
               <div className="flex justify-between border-t border-line pt-2 text-base font-bold"><dt>Total</dt><dd>{formatBDT(total)}</dd></div>
+              {currentSplit && (
+                <p className="border-t border-line pt-2 text-xs text-charcoal/75">
+                  {currentSplit.balance > 0
+                    ? `After we approve: ${formatBDT(currentSplit.deposit)} deposit by bKash or Nagad, ${formatBDT(currentSplit.balance)} at check-in.`
+                    : `After we approve, you pay ${formatBDT(currentSplit.deposit)} by bKash or Nagad to confirm.`}{" "}
+                  Nothing to pay now.
+                </p>
+              )}
             </dl>
           )}
 

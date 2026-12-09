@@ -19,6 +19,9 @@ const FIELDS: { k: keyof S; label: string; hint?: string; type?: string }[] = [
   { k: "address", label: "Public address / area" },
   { k: "facebookUrl", label: "Facebook page URL", type: "url" },
   { k: "instagramUrl", label: "Instagram URL", type: "url" },
+  { k: "bkashNumber", label: "bKash number guests pay to", hint: "Shown on the payment page after you approve a request. At least one of bKash or Nagad is needed to approve." },
+  { k: "nagadNumber", label: "Nagad number guests pay to" },
+  { k: "paymentInstructions", label: "Payment note for guests (optional)", hint: "e.g. Use Send Money and write your booking reference as the reference." },
 ];
 
 export default function SettingsPage() {
@@ -34,7 +37,7 @@ export default function SettingsPage() {
   }
   return (
     <div className="max-w-2xl">
-      <PageHeader title="Settings" description="Contact details shown across the website." />
+      <PageHeader title="Settings" description="Contact details shown across the website, and where guests send payment." />
       <ErrorNote>{error}</ErrorNote>
       {!data ? <Loading /> : (
         <Card>

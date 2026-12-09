@@ -173,6 +173,315 @@ fn layout(title: &str, intro: &str, rows: &[(String, String)], footer: &str) -> 
     (html, text)
 }
 
+/// Like `layout`, with a call-to-action button under the details table.
+fn layout_rows_button(
+    title: &str,
+    intro: &str,
+    rows: &[(String, String)],
+    button: &str,
+    link: &str,
+    footer: &str,
+) -> (String, String) {
+    let (html, text) = layout(title, intro, rows, footer);
+    let btn = format!(
+        "</table><p style=\"margin:20px 0\"><a href=\"{}\" style=\"display:inline-block;background:#B51F26;color:#fff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px\">{}</a></p>",
+        esc(link),
+        esc(button)
+    );
+    let html = html.replacen("</table>", &btn, 1);
+    let text = text.replacen("\n\n", &format!("\n\n{button}: {link}\n\n"), 2);
+    (html, text)
+}
+
+/// Where host notifications go: the address in Admin -> Settings plus ADMIN_NOTIFY_EMAILS
+/// (comma-separated), without duplicates.
+pub async fn admin_recipients(pool: &PgPool) -> Vec<String> {
+    let c = contact(pool).await;
+    let mut out: Vec<String> = vec![];
+    let env = std::env::var("ADMIN_NOTIFY_EMAILS").unwrap_or_default();
+    let legacy = std::env::var("ADMIN_NOTIFICATION_EMAIL").unwrap_or_default();
+    for e in std::iter::once(c.notification_email.as_str())
+        .chain(env.split(','))
+        .chain(std::iter::once(legacy.as_str()))
+    {
+        let e = e.trim().to_lowercase();
+        if e.contains('@') && !out.contains(&e) {
+            out.push(e);
+        }
+    }
+    out
+}
+
+fn dhaka_time(t: chrono::DateTime<chrono::Utc>) -> String {
+    t.with_timezone(&crate::dates::DEFAULT_TZ)
+        .format("%-I:%M %p, %a %-d %b")
+        .to_string()
+}
+
+struct PayTo {
+    bkash: String,
+    nagad: String,
+    instructions: String,
+}
+
+async fn pay_to(pool: &PgPool) -> PayTo {
+    let r: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT bkash_number, nagad_number, payment_instructions FROM site_settings WHERE id = 1",
+    )
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+    let (bkash, nagad, instructions) = r.unwrap_or_default();
+    PayTo {
+        bkash,
+        nagad,
+        instructions,
+    }
+}
+
+pub fn pay_link(site_url: &str, b: &Booking, token: &str) -> String {
+    format!("{site_url}/pay/{}?t={token}", b.reference)
+}
+
+/// Approved: ask the guest to pay the deposit (or the full amount for short stays).
+pub async fn payment_requested(m: &Mailer, pool: &PgPool, b: &Booking, token: &str) {
+    let Some(p) = prop_info(pool, b).await else {
+        return;
+    };
+    let c = contact(pool).await;
+    let to = pay_to(pool).await;
+    let mut r = rows(b, &p);
+    r.push((
+        if b.balance_amount > 0 {
+            "Pay now (20% deposit)"
+        } else {
+            "Pay now"
+        }
+        .into(),
+        bdt(b.deposit_amount),
+    ));
+    if b.balance_amount > 0 {
+        r.push(("Pay at check-in".into(), bdt(b.balance_amount)));
+    }
+    if let Some(t) = b.payment_expires_at {
+        r.push(("Pay before".into(), dhaka_time(t)));
+    }
+    if !to.bkash.is_empty() {
+        r.push(("bKash (Send Money)".into(), to.bkash.clone()));
+    }
+    if !to.nagad.is_empty() {
+        r.push(("Nagad (Send Money)".into(), to.nagad.clone()));
+    }
+    let (html, text) = layout_rows_button(
+        "Your dates are available. Please pay to confirm.",
+        &format!(
+            "Hello {}, we have approved your request for {}. We are holding the dates for you. Send {} by bKash or Nagad, then open the link below and enter your transaction ID (TrxID). {}",
+            b.guest_name,
+            p.name,
+            bdt(b.deposit_amount),
+            to.instructions
+        ),
+        &r,
+        "Enter payment details",
+        &pay_link(&m.site_url, b, token),
+        &format!(
+            "If we don't receive payment in time, the dates are released.{}",
+            if c.phone.is_empty() {
+                String::new()
+            } else {
+                format!(" Questions? Call or WhatsApp {}.", c.phone)
+            }
+        ),
+    );
+    m.send(
+        &b.guest_email,
+        &format!("Payment needed to confirm {}", b.reference),
+        html,
+        text,
+        Some(&c.email),
+    )
+    .await;
+}
+
+/// The request was turned down.
+pub async fn booking_rejected(m: &Mailer, pool: &PgPool, b: &Booking) {
+    let Some(p) = prop_info(pool, b).await else {
+        return;
+    };
+    let c = contact(pool).await;
+    let reason = b
+        .cancel_reason
+        .as_deref()
+        .map(|r| format!(" Note from the host: {r}"))
+        .unwrap_or_default();
+    let (html, text) = layout(
+        "We can't accept your request",
+        &format!(
+            "Dear {}, we are sorry, but we can't accept your booking request {} at {} for these dates.{reason}",
+            b.guest_name, b.reference, p.name
+        ),
+        &rows(b, &p),
+        &format!(
+            "Nothing has been charged. You are welcome to request other dates at {}.",
+            m.site_url
+        ),
+    );
+    m.send(
+        &b.guest_email,
+        &format!("Booking request not accepted – {}", b.reference),
+        html,
+        text,
+        Some(&c.email),
+    )
+    .await;
+}
+
+/// A guest reported a payment: ask the hosts to check it.
+pub async fn payment_submitted(
+    m: &Mailer,
+    pool: &PgPool,
+    b: &Booking,
+    method: &str,
+    sender: &str,
+    trx_id: &str,
+) {
+    let Some(p) = prop_info(pool, b).await else {
+        return;
+    };
+    let mut r = rows(b, &p);
+    r.push(("Guest".into(), b.guest_name.clone()));
+    r.push(("Expected amount".into(), bdt(b.deposit_amount)));
+    r.push(("Method".into(), method.to_string()));
+    r.push(("Sender number".into(), sender.to_string()));
+    r.push(("TrxID".into(), trx_id.to_string()));
+    let (html, text) = layout_rows_button(
+        &format!("Payment submitted for {}", b.reference),
+        "Check that this payment has arrived in your account, then verify it to confirm the booking.",
+        &r,
+        "Verify payment",
+        &format!("{}/admin/payments", m.site_url),
+        "The booking is confirmed only after you verify the payment.",
+    );
+    for to in admin_recipients(pool).await {
+        m.send(
+            &to,
+            &format!("Payment to verify {} – {}", b.reference, p.name),
+            html.clone(),
+            text.clone(),
+            Some(&b.guest_email),
+        )
+        .await;
+    }
+}
+
+/// The host could not find the payment: ask the guest to check and resubmit.
+pub async fn payment_rejected(m: &Mailer, pool: &PgPool, b: &Booking, token: &str) {
+    let Some(p) = prop_info(pool, b).await else {
+        return;
+    };
+    let c = contact(pool).await;
+    let mut r = rows(b, &p);
+    r.push(("Amount due".into(), bdt(b.deposit_amount)));
+    if let Some(t) = b.payment_expires_at {
+        r.push(("Pay before".into(), dhaka_time(t)));
+    }
+    let (html, text) = layout_rows_button(
+        "We could not verify your payment",
+        &format!(
+            "Hello {}, we could not find a payment matching the transaction ID you gave for {}. Please check the TrxID and amount, then submit again. Your dates are still held until the time below.",
+            b.guest_name, b.reference
+        ),
+        &r,
+        "Submit payment again",
+        &pay_link(&m.site_url, b, token),
+        &if c.phone.is_empty() {
+            "Reply to this email if you need help.".to_string()
+        } else {
+            format!("Need help? Call or WhatsApp {}.", c.phone)
+        },
+    );
+    m.send(
+        &b.guest_email,
+        &format!("Payment not verified – {}", b.reference),
+        html,
+        text,
+        Some(&c.email),
+    )
+    .await;
+}
+
+/// Every minute: release unpaid holds and email each guest once. Rows are claimed with
+/// a conditional update, so two API instances never send the same notice.
+pub fn spawn_expiry_notices(pool: PgPool, m: Arc<Mailer>) {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            if let Ok(mut conn) = pool.acquire().await {
+                let _ = crate::booking::flow::expire_stale_holds(&mut conn, None).await;
+            }
+            let due: Vec<Booking> = match sqlx::query_as(concat!(
+                "UPDATE bookings SET expiry_notice_due = false WHERE expiry_notice_due RETURNING ",
+                crate::booking_cols!()
+            ))
+            .fetch_all(&pool)
+            .await
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    tracing::warn!(error = %e, "expiry notices query failed");
+                    continue;
+                }
+            };
+            for b in due {
+                crate::security::audit(
+                    &pool,
+                    None,
+                    "booking.payment_expired",
+                    "Booking",
+                    Some(b.id.to_string()),
+                    Some(json!({"reference": b.reference, "status": b.status})),
+                    None,
+                )
+                .await;
+                booking_expired(&m, &pool, &b).await;
+            }
+        }
+    });
+}
+
+/// The guest didn't pay in time: the dates were released.
+pub async fn booking_expired(m: &Mailer, pool: &PgPool, b: &Booking) {
+    let Some(p) = prop_info(pool, b).await else {
+        return;
+    };
+    let c = contact(pool).await;
+    let (html, text) = layout(
+        "Your booking was released",
+        &format!(
+            "Dear {}, we did not receive payment for {} in time, so the dates have been released.",
+            b.guest_name, b.reference
+        ),
+        &rows(b, &p),
+        &format!(
+            "If you already paid, please contact us right away{} with your TrxID.",
+            if c.phone.is_empty() {
+                String::new()
+            } else {
+                format!(" on {}", c.phone)
+            }
+        ),
+    );
+    m.send(
+        &b.guest_email,
+        &format!("Booking released – {}", b.reference),
+        html,
+        text,
+        Some(&c.email),
+    )
+    .await;
+}
+
 pub struct PropInfo {
     pub name: String,
     pub check_in_time: String,
@@ -250,8 +559,14 @@ pub async fn booking_requested(m: &Mailer, pool: &PgPool, b: &Booking) {
     let (html, text) = layout(
         "We received your booking request",
         &format!(
-            "Hello {}, thank you for choosing Lakeview Stay. Your request is PENDING — the dates are not reserved until we confirm. We will contact you shortly.",
-            b.guest_name
+            "Hello {}, thank you for choosing Lakeview Stay. We will check your request and, if the dates are free, email you a link to pay {}{} and secure them. The dates are not reserved until then.",
+            b.guest_name,
+            bdt(b.deposit_amount),
+            if b.balance_amount > 0 {
+                " (a 20% deposit)"
+            } else {
+                ""
+            }
         ),
         &rows(b, &p),
         &format!(
@@ -274,12 +589,7 @@ pub async fn booking_requested(m: &Mailer, pool: &PgPool, b: &Booking) {
     )
     .await;
 
-    let admin_to = if c.notification_email.is_empty() {
-        std::env::var("ADMIN_NOTIFICATION_EMAIL").unwrap_or_default()
-    } else {
-        c.notification_email
-    };
-    if !admin_to.is_empty() {
+    for admin_to in admin_recipients(pool).await {
         let mut r = rows(b, &p);
         r.push(("Guest".into(), b.guest_name.clone()));
         r.push(("Email".into(), b.guest_email.clone()));
@@ -313,10 +623,16 @@ pub async fn booking_confirmed(m: &Mailer, pool: &PgPool, b: &Booking) {
     let (html, text) = layout(
         "Your stay is confirmed",
         &format!(
-            "Great news, {}! Your booking at {} is confirmed. We look forward to hosting you.",
+            "Hello {}, your booking at {} is confirmed. We look forward to hosting you.",
             b.guest_name, p.name
         ),
-        &rows(b, &p),
+        &{
+            let mut r = rows(b, &p);
+            if b.balance_amount > 0 {
+                r.push(("Balance to pay at check-in".into(), bdt(b.balance_amount)));
+            }
+            r
+        },
         &format!(
             "Address and arrival details will be shared before check-in.{}",
             if c.phone.is_empty() {
@@ -396,18 +712,13 @@ pub async fn booking_withdrawn(m: &Mailer, pool: &PgPool, b: &Booking) {
     )
     .await;
 
-    let admin_to = if c.notification_email.is_empty() {
-        std::env::var("ADMIN_NOTIFICATION_EMAIL").unwrap_or_default()
-    } else {
-        c.notification_email
-    };
-    if !admin_to.is_empty() {
+    for admin_to in admin_recipients(pool).await {
         let mut r = rows(b, &p);
         r.push(("Guest".into(), b.guest_name.clone()));
         r.push(("Email".into(), b.guest_email.clone()));
         let (html, text) = layout(
             &format!("Request {} withdrawn by the guest", b.reference),
-            "The guest cancelled this pending request from their account. No action is needed.",
+            "The guest withdrew this request from their account. The dates are free again. No action is needed.",
             &r,
             &format!("See it at {}/admin/bookings/{}", m.site_url, b.id),
         );

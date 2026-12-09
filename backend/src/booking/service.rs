@@ -40,14 +40,46 @@ pub struct Booking {
     pub confirmed_at: Option<DateTime<Utc>>,
     pub cancelled_at: Option<DateTime<Utc>>,
     pub cancel_reason: Option<String>,
+    /// Paid first (20% for stays of 7+ nights, otherwise the full total)
+    pub deposit_amount: i64,
+    /// Paid at check-in
+    pub balance_amount: i64,
+    /// Answer the request by this time
+    pub approval_expires_at: Option<DateTime<Utc>>,
+    /// Guest must submit payment by this time once approved
+    pub payment_expires_at: Option<DateTime<Utc>>,
+    pub approved_at: Option<DateTime<Utc>>,
+    pub rejected_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+/// Statuses that hold the dates (also the `bookings_no_overlap` constraint's WHERE).
+#[macro_export]
+macro_rules! held_statuses {
+    () => {
+        "('AWAITING_PAYMENT','PAYMENT_SUBMITTED','CONFIRMED','COMPLETED')"
+    };
+}
+
+/// Stays of this many nights or more pay a deposit first; shorter stays pay in full.
+pub const DEPOSIT_MIN_NIGHTS: i32 = 7;
+pub const DEPOSIT_PERCENT: i64 = 20;
+
+/// (deposit, balance) in whole taka. The deposit is rounded up.
+pub fn split_deposit(total: i64, nights: i32) -> (i64, i64) {
+    if nights >= DEPOSIT_MIN_NIGHTS {
+        let deposit = (total * DEPOSIT_PERCENT + 99) / 100;
+        (deposit, total - deposit)
+    } else {
+        (total, 0)
+    }
 }
 
 #[macro_export]
 macro_rules! booking_cols {
     () => {
-        "id, reference, property_id, check_in, check_out, nights, guests, guest_name, guest_email, guest_phone, guest_message, nightly_rate, subtotal, cleaning_fee, total_amount, currency, status, payment_status, source, internal_notes, confirmed_at, cancelled_at, cancel_reason, created_at, updated_at"
+        "id, reference, property_id, check_in, check_out, nights, guests, guest_name, guest_email, guest_phone, guest_message, nightly_rate, subtotal, cleaning_fee, total_amount, currency, status, payment_status, source, internal_notes, confirmed_at, cancelled_at, cancel_reason, deposit_amount, balance_amount, approval_expires_at, payment_expires_at, approved_at, rejected_at, created_at, updated_at"
     };
 }
 
@@ -174,6 +206,7 @@ pub async fn create_booking(
 
     let mut tx = pool.begin().await?;
     lock_property_calendar(&mut tx, input.property_id).await?;
+    super::flow::expire_stale_holds(&mut tx, Some(input.property_id)).await?;
     let conflicts = find_conflicts(
         &mut tx,
         input.property_id,
@@ -189,15 +222,22 @@ pub async fn create_booking(
         ));
     }
 
-    let status = if confirm { "CONFIRMED" } else { "PENDING" };
+    let status = if confirm {
+        "CONFIRMED"
+    } else {
+        "PENDING_APPROVAL"
+    };
+    let (deposit, balance) = split_deposit(price.total, price.nights as i32);
     let source_s = if source == Source::Admin {
         "ADMIN"
     } else {
         "WEBSITE"
     };
     let sql: &'static str = concat!("INSERT INTO bookings (reference, property_id, check_in, check_out, nights, guests, guest_name, guest_email, guest_phone,
-             guest_message, internal_notes, nightly_rate, subtotal, cleaning_fee, total_amount, currency, status, source, confirmed_at, guest_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, CASE WHEN $17 = 'CONFIRMED' THEN now() END, $19)
+             guest_message, internal_notes, nightly_rate, subtotal, cleaning_fee, total_amount, currency, status, source, confirmed_at, guest_id,
+             deposit_amount, balance_amount, approval_expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, CASE WHEN $17 = 'CONFIRMED' THEN now() END, $19,
+             $20, $21, CASE WHEN $17 = 'PENDING_APPROVAL' THEN now() + interval '24 hours' END)
          -- Only the reference's unique index is targeted: exclusion-constraint violations
          -- (double bookings) must still raise.
          ON CONFLICT (reference) DO NOTHING
@@ -224,6 +264,8 @@ pub async fn create_booking(
             .bind(status)
             .bind(source_s)
             .bind(input.guest_id)
+            .bind(deposit)
+            .bind(balance)
             .fetch_optional(&mut *tx)
             .await
             .map_err(|e| {
@@ -250,93 +292,6 @@ pub async fn create_booking(
         )
     })?;
     Ok(booking)
-}
-
-/// Admin confirms a PENDING request; imported Airbnb events and manual blocks also prevent it.
-pub async fn confirm_booking(pool: &PgPool, booking_id: Uuid) -> AppResult<Booking> {
-    let property_id: Uuid = sqlx::query_scalar("SELECT property_id FROM bookings WHERE id = $1")
-        .bind(booking_id)
-        .fetch_optional(pool)
-        .await?
-        .ok_or_else(|| AppError::not_found("Booking"))?;
-
-    let mut tx = pool.begin().await?;
-    lock_property_calendar(&mut tx, property_id).await?;
-    let b: Booking = sqlx::query_as(concat!(
-        "SELECT ",
-        crate::booking_cols!(),
-        " FROM bookings WHERE id = $1 FOR UPDATE"
-    ))
-    .bind(booking_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if b.status != "PENDING" {
-        return Err(AppError::new(
-            StatusCode::CONFLICT,
-            "INVALID_STATE",
-            format!(
-                "Only pending requests can be confirmed (this one is {})",
-                b.status.to_lowercase()
-            ),
-        ));
-    }
-    let conflicts =
-        find_conflicts(&mut tx, b.property_id, b.check_in, b.check_out, Some(b.id)).await?;
-    if !conflicts.is_empty() {
-        let labels: Vec<_> = conflicts.iter().map(|c| c.label.clone()).collect();
-        return Err(unavailable_error(
-            &format!("Cannot confirm: dates conflict with {}", labels.join("; ")),
-            &conflicts,
-        ));
-    }
-    let updated: Booking = sqlx::query_as(concat!(
-        "UPDATE bookings SET status = 'CONFIRMED', confirmed_at = now() WHERE id = $1 RETURNING ",
-        crate::booking_cols!(),
-        ""
-    ))
-    .bind(b.id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|e| map_overlap(e, "Cannot confirm: dates overlap another confirmed booking"))?;
-    tx.commit()
-        .await
-        .map_err(|e| map_overlap(e, "Cannot confirm: dates overlap another confirmed booking"))?;
-    Ok(updated)
-}
-
-pub async fn cancel_booking(
-    pool: &PgPool,
-    booking_id: Uuid,
-    reason: Option<String>,
-) -> AppResult<Booking> {
-    let b: Option<Booking> = sqlx::query_as(concat!(
-        "UPDATE bookings SET status = 'CANCELLED', cancelled_at = now(), cancel_reason = $2
-          WHERE id = $1 AND status IN ('PENDING','CONFIRMED') RETURNING ",
-        crate::booking_cols!(),
-        ""
-    ))
-    .bind(booking_id)
-    .bind(reason.filter(|r| !r.trim().is_empty()))
-    .fetch_optional(pool)
-    .await?;
-    match b {
-        Some(b) => Ok(b),
-        None => {
-            let exists: Option<String> =
-                sqlx::query_scalar("SELECT status FROM bookings WHERE id = $1")
-                    .bind(booking_id)
-                    .fetch_optional(pool)
-                    .await?;
-            match exists {
-                None => Err(AppError::not_found("Booking")),
-                Some(s) => Err(AppError::new(
-                    StatusCode::CONFLICT,
-                    "INVALID_STATE",
-                    format!("A {} booking cannot be cancelled", s.to_lowercase()),
-                )),
-            }
-        }
-    }
 }
 
 pub async fn complete_booking(

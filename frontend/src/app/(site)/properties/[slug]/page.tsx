@@ -188,6 +188,7 @@ export default async function PropertyPage({ params, searchParams }: PageProps<"
           <BookingWidget
             property={{
               id: p.id,
+              slug: p.slug,
               name: p.name,
               nightlyPrice: p.nightlyPrice,
               cleaningFee: p.cleaningFee,

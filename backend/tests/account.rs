@@ -179,8 +179,8 @@ async fn insert_booking(
 ) {
     sqlx::query(
         "INSERT INTO bookings (reference, property_id, check_in, check_out, nights, guests, guest_name, guest_email, guest_phone,
-                               nightly_rate, subtotal, cleaning_fee, total_amount, status, confirmed_at)
-         VALUES ($1,$2,$3::date,$4::date,$4::date - $3::date,2,'Seeded','' || $5,'+8801700000000',5000,5000,1000,6000,$6,
+                               nightly_rate, subtotal, cleaning_fee, total_amount, deposit_amount, status, confirmed_at)
+         VALUES ($1,$2,$3::date,$4::date,$4::date - $3::date,2,'Seeded','' || $5,'+8801700000000',5000,5000,1000,6000,6000,$6,
                  CASE WHEN $6 = 'CONFIRMED' THEN now() END)",
     )
     .bind(reference)
@@ -564,7 +564,7 @@ async fn own_bookings_details_and_cancel_rules(pool: PgPool) {
         p,
         "LS-AAAAPEND",
         "anna@example.com",
-        "PENDING",
+        "PENDING_APPROVAL",
         "2031-05-01",
         "2031-05-03",
     )
@@ -584,7 +584,7 @@ async fn own_bookings_details_and_cancel_rules(pool: PgPool) {
         p,
         "LS-BBBBPEND",
         "bob@example.com",
-        "PENDING",
+        "PENDING_APPROVAL",
         "2031-07-01",
         "2031-07-03",
     )
@@ -679,7 +679,7 @@ async fn own_bookings_details_and_cancel_rules(pool: PgPool) {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(status, "PENDING");
+    assert_eq!(status, "PENDING_APPROVAL");
 
     // confirmed bookings can't be cancelled online; pending ones can, once
     let r = call(

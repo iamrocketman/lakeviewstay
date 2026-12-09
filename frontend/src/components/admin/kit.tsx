@@ -91,7 +91,12 @@ export function FieldError({ e, name }: { e: Record<string, string>; name: strin
 }
 
 const STATUS_CLS: Record<string, string> = {
-  PENDING: "bg-amber-100 text-amber-900",
+  PENDING_APPROVAL: "bg-amber-100 text-amber-900",
+  AWAITING_PAYMENT: "bg-orange-100 text-orange-900",
+  PAYMENT_SUBMITTED: "bg-sky-100 text-sky-900",
+  REJECTED: "bg-zinc-200 text-zinc-700",
+  SUBMITTED: "bg-sky-100 text-sky-900",
+  VERIFIED: "bg-emerald-100 text-emerald-900",
   CONFIRMED: "bg-emerald-100 text-emerald-900",
   CANCELLED: "bg-zinc-200 text-zinc-700 line-through",
   COMPLETED: "bg-sky-100 text-sky-900",

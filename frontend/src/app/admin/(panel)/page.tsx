@@ -1,7 +1,7 @@
-import { Dashboard } from "./Dashboard";
+import { Inbox } from "./Inbox";
 
-export const metadata = { title: "Dashboard" };
+export const metadata = { title: "Inbox" };
 
 export default function Page() {
-  return <Dashboard />;
+  return <Inbox />;
 }

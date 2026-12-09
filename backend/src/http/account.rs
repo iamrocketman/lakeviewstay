@@ -586,7 +586,7 @@ macro_rules! summary_cols {
 #[serde(rename_all = "camelCase")]
 pub struct GuestBookingSummary {
     pub reference: String,
-    /// PENDING | CONFIRMED | CANCELLED | COMPLETED
+    /// PENDING_APPROVAL | AWAITING_PAYMENT | PAYMENT_SUBMITTED | CONFIRMED | REJECTED | CANCELLED | COMPLETED
     pub status: String,
     pub payment_status: String,
     pub property_name: String,
@@ -653,6 +653,14 @@ pub struct GuestBookingDetail {
     pub confirmed_at: Option<DateTime<Utc>>,
     pub cancelled_at: Option<DateTime<Utc>>,
     pub cancel_reason: Option<String>,
+    /// Paid first (after approval)
+    pub deposit_amount: i64,
+    /// Paid at check-in
+    pub balance_amount: i64,
+    /// Money the host has received and verified
+    pub amount_paid: i64,
+    /// While AWAITING_PAYMENT: pay before this time (the page at /pay/{reference} takes the payment)
+    pub payment_expires_at: Option<DateTime<Utc>>,
 }
 
 async fn find_detail(
@@ -666,10 +674,12 @@ async fn find_detail(
                 p.check_in_time, p.check_out_time, p.house_rules,
                 COALESCE(NULLIF(p.approx_location, ''), p.area || ', ' || p.city) AS location,
                 CASE WHEN b.status IN ('CONFIRMED','COMPLETED') THEN NULLIF(p.address_line, '') END AS address,
-                (b.status = 'PENDING' AND p.address_line <> '' AND p.address_line <> p.approx_location) AS address_after_confirmation,
+                (b.status IN ('PENDING_APPROVAL','AWAITING_PAYMENT','PAYMENT_SUBMITTED') AND p.address_line <> '' AND p.address_line <> p.approx_location) AS address_after_confirmation,
                 CASE WHEN b.status IN ('CONFIRMED','COMPLETED') THEN p.latitude END AS latitude,
                 CASE WHEN b.status IN ('CONFIRMED','COMPLETED') THEN p.longitude END AS longitude,
-                b.confirmed_at, b.cancelled_at, b.cancel_reason
+                b.confirmed_at, b.cancelled_at, b.cancel_reason, b.deposit_amount, b.balance_amount,
+                (SELECT COALESCE(sum(pm.amount), 0)::bigint FROM payments pm WHERE pm.booking_id = b.id AND pm.review = 'VERIFIED') AS amount_paid,
+                CASE WHEN b.status = 'AWAITING_PAYMENT' THEN b.payment_expires_at END AS payment_expires_at
            FROM bookings b JOIN properties p ON p.id = b.property_id
           WHERE ", owned!(), " AND b.reference = $3"
     );
@@ -696,7 +706,7 @@ pub async fn booking_detail(
     Ok(Json(find_detail(&s, &g, &reference).await?))
 }
 
-/// Withdraw a PENDING request. Confirmed bookings must be cancelled by the host.
+/// Withdraw a request that is waiting for approval or for payment. Once paid, the host handles changes.
 #[utoipa::path(post, path = "/api/account/bookings/{reference}/cancel", operation_id = "account_post_bookings_cancel", tag = "account", params(("reference" = String, Path)),
     responses((status = 200, body = GuestBookingDetail), (status = 404, body = crate::error::ErrorBody), (status = 409, description = "NOT_CANCELLABLE", body = crate::error::ErrorBody)))]
 pub async fn cancel_booking(
@@ -712,7 +722,7 @@ pub async fn cancel_booking(
     // Ownership and status are checked in the same statement that changes the row.
     let sql = concat!(
         "UPDATE bookings b SET status = 'CANCELLED', cancelled_at = now(), cancel_reason = 'Withdrawn by guest', updated_at = now()
-          WHERE ", owned!(), " AND b.reference = $3 AND b.status = 'PENDING'
+          WHERE ", owned!(), " AND b.reference = $3 AND b.status IN ('PENDING_APPROVAL','AWAITING_PAYMENT')
          RETURNING ",
         crate::booking_cols!()
     );
@@ -729,9 +739,9 @@ pub async fn cancel_booking(
             StatusCode::CONFLICT,
             "NOT_CANCELLABLE",
             match current.summary.status.as_str() {
-                "CANCELLED" => "This booking is already cancelled.",
+                "CANCELLED" | "REJECTED" => "This booking is already closed.",
                 _ => {
-                    "Only pending requests can be cancelled online. Please contact us to change a confirmed booking."
+                    "Requests can be withdrawn online until you pay. Please contact us to change a paid or confirmed booking."
                 }
             },
         ));

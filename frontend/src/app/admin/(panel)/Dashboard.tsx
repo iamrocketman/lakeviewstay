@@ -80,7 +80,7 @@ export function Dashboard() {
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Pending requests" value={d.pendingRequests} tone={d.pendingRequests > 0 ? "warn" : undefined} hint={<Link className="underline" href="/admin/bookings?status=PENDING">Review requests</Link>} />
+        <Stat label="Pending requests" value={d.pendingRequests} tone={d.pendingRequests > 0 ? "warn" : undefined} hint={<Link className="underline" href="/admin">Review requests</Link>} />
         <Stat label="Upcoming confirmed" value={d.confirmedUpcoming} hint={`${d.totalBookings} bookings in total`} />
         <Stat label="Revenue this month" value={formatBDT(d.monthlyRevenue)} hint="Confirmed & completed nights in this month" />
         <Stat label="Occupancy this month" value={`${Math.round(d.occupancyRate * 100)}%`} hint={`${d.activeProperties} of ${d.totalProperties} properties active`} />

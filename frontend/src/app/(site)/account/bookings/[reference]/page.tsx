@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarDays, ChevronLeft, Clock, Info, MapPin, MessageCircle, Phone, Users } from "lucide-react";
+import { CalendarDays, ChevronLeft, Clock, CreditCard, Info, MapPin, MessageCircle, Phone, Users } from "lucide-react";
 import { CancelRequestButton } from "@/components/account/AccountActions";
 import { PropertyPhoto } from "@/components/site/PropertyPhoto";
 import { guestGet } from "@/lib/account";
 import { ApiError, type Schemas } from "@/lib/api";
-import { BOOKING_STATUS, PAYMENT_STATUS } from "@/lib/booking-status";
-import { formatDate, formatTime, todayIn } from "@/lib/dates";
+import { ACTIVE_STATUSES, BOOKING_STATUS, DEFAULT_STATUS, PAYMENT_STATUS } from "@/lib/booking-status";
+import { formatDate, formatDateTime, formatTime, todayIn } from "@/lib/dates";
 import { formatBDT } from "@/lib/pricing";
 import { getSettings, whatsappLink } from "@/lib/settings";
 
@@ -25,8 +25,9 @@ export default async function AccountBookingPage({ params }: PageProps<"/account
     throw e;
   }
   const settings = await getSettings();
-  const s = BOOKING_STATUS[b.status] ?? BOOKING_STATUS.PENDING;
-  const active = b.status === "PENDING" || b.status === "CONFIRMED";
+  const s = BOOKING_STATUS[b.status] ?? DEFAULT_STATUS;
+  const active = ACTIVE_STATUSES.includes(b.status);
+  const canPay = b.status === "AWAITING_PAYMENT" && !!b.paymentExpiresAt;
   const today = todayIn();
   const daysToGo = Math.round((Date.parse(b.checkIn) - Date.parse(today)) / 86_400_000);
   const wa = whatsappLink(settings.whatsapp, `Hello Lakeview Stay, this is about my booking ${b.reference}.`);
@@ -53,10 +54,19 @@ export default async function AccountBookingPage({ params }: PageProps<"/account
 
           <p className={`rounded-2xl p-4 text-sm ${s.cls}`}>
             {s.text}
-            {b.status === "CANCELLED" && b.cancelReason ? ` Reason: ${b.cancelReason}.` : ""}
+            {(b.status === "CANCELLED" || b.status === "REJECTED") && b.cancelReason ? ` Reason: ${b.cancelReason}.` : ""}
             {active && daysToGo > 0 ? ` Check-in is in ${daysToGo} day${daysToGo > 1 ? "s" : ""}.` : ""}
             {active && daysToGo === 0 ? " Check-in is today." : ""}
           </p>
+          {canPay && (
+            <div className="card flex flex-col gap-3 border-brand/30 p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="font-bold">Pay {formatBDT(b.depositAmount)} to confirm</p>
+                <p className="text-sm text-charcoal/70">Dates held until {formatDateTime(new Date(b.paymentExpiresAt!))}.</p>
+              </div>
+              <Link href={`/pay/${b.reference}`} className="btn btn-primary"><CreditCard className="size-4" /> Pay now</Link>
+            </div>
+          )}
 
           <section aria-labelledby="stay-h">
             <h2 id="stay-h" className="text-2xl font-bold">Your stay</h2>
@@ -113,6 +123,13 @@ export default async function AccountBookingPage({ params }: PageProps<"/account
                 <div className="flex justify-between"><dt>{formatBDT(b.nightlyRate)} × {b.nights} night{b.nights > 1 ? "s" : ""}</dt><dd>{formatBDT(b.subtotal)}</dd></div>
                 {b.cleaningFee > 0 && <div className="flex justify-between"><dt>Cleaning fee</dt><dd>{formatBDT(b.cleaningFee)}</dd></div>}
                 <div className="flex justify-between border-t border-line pt-2 text-base font-bold"><dt>Total</dt><dd>{formatBDT(b.totalAmount)}</dd></div>
+                {b.balanceAmount > 0 && (
+                  <>
+                    <div className="flex justify-between text-charcoal/80"><dt>Deposit (20%, after approval)</dt><dd>{formatBDT(b.depositAmount)}</dd></div>
+                    <div className="flex justify-between text-charcoal/80"><dt>Balance at check-in</dt><dd>{formatBDT(b.balanceAmount)}</dd></div>
+                  </>
+                )}
+                {b.amountPaid > 0 && <div className="flex justify-between font-semibold text-emerald-800"><dt>Paid so far</dt><dd>{formatBDT(b.amountPaid)}</dd></div>}
               </dl>
             ) : (
               <p className="mt-2 text-sm text-charcoal/70">We&apos;ll confirm the price with you.</p>
@@ -125,7 +142,7 @@ export default async function AccountBookingPage({ params }: PageProps<"/account
             <p className="text-sm text-charcoal/70">Questions, late arrival or changes to your dates: get in touch and mention {b.reference}.</p>
             {wa && <a href={wa} target="_blank" rel="noopener noreferrer" className="btn btn-primary w-full"><MessageCircle className="size-4" /> WhatsApp us</a>}
             {settings.phone && <a href={`tel:${settings.phone.replace(/\s/g, "")}`} className="btn btn-ghost w-full"><Phone className="size-4" /> {settings.phone}</a>}
-            {b.status === "PENDING" && <CancelRequestButton reference={b.reference} />}
+            {(b.status === "PENDING_APPROVAL" || b.status === "AWAITING_PAYMENT") && <CancelRequestButton reference={b.reference} />}
           </div>
 
           <Link href={`/properties/${b.propertySlug}`} className="block text-center text-sm font-semibold text-brand hover:underline">View the apartment</Link>

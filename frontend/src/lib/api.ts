@@ -31,8 +31,8 @@ export class ApiError extends Error {
 }
 
 /** GET a JSON resource from the API. `auth` forwards the admin session cookie, `guest` the guest one. */
-export async function apiGet<T>(path: string, opts: { auth?: boolean; guest?: boolean } = {}): Promise<T> {
-  const headers: Record<string, string> = { accept: "application/json" };
+export async function apiGet<T>(path: string, opts: { auth?: boolean; guest?: boolean; headers?: Record<string, string> } = {}): Promise<T> {
+  const headers: Record<string, string> = { accept: "application/json", ...opts.headers };
   const name = opts.auth ? SESSION_COOKIE : opts.guest ? GUEST_COOKIE : null;
   if (name) {
     const c = (await cookies()).get(name);

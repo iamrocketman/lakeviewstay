@@ -231,6 +231,10 @@ pub struct QuoteQuery {
 pub struct QuoteDto {
     pub available: bool,
     pub quote: PriceQuote,
+    /// Paid after the host approves (20% for stays of 7+ nights, otherwise the full total)
+    pub deposit_amount: i64,
+    /// Paid at check-in
+    pub balance_amount: i64,
 }
 
 /// Authoritative price + availability for a stay (no booking is created).
@@ -266,7 +270,14 @@ pub async fn get_quote(
     let available = unavailable_ranges(&mut conn, row.id, a, b)
         .await?
         .is_empty();
-    Ok(Json(QuoteDto { available, quote }))
+    let (deposit_amount, balance_amount) =
+        crate::booking::service::split_deposit(quote.total, quote.nights as i32);
+    Ok(Json(QuoteDto {
+        available,
+        quote,
+        deposit_amount,
+        balance_amount,
+    }))
 }
 
 #[utoipa::path(get, path = "/api/amenities", tag = "public", responses((status = 200, body = Vec<AmenityDto>)))]
@@ -338,6 +349,10 @@ pub struct BookingCreated {
     pub guests: i32,
     pub total_amount: i64,
     pub currency: String,
+    /// Paid after approval
+    pub deposit_amount: i64,
+    /// Paid at check-in
+    pub balance_amount: i64,
 }
 
 /// Submit a booking request (PENDING until an administrator confirms).
@@ -513,6 +528,8 @@ pub async fn request_booking(
             guests: booking.guests,
             total_amount: booking.total_amount,
             currency: booking.currency,
+            deposit_amount: booking.deposit_amount,
+            balance_amount: booking.balance_amount,
         }),
     )
         .into_response())

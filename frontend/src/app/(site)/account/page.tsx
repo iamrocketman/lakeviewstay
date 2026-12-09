@@ -3,7 +3,7 @@ import { CalendarDays, ChevronRight, Settings, Users } from "lucide-react";
 import { PropertyPhoto } from "@/components/site/PropertyPhoto";
 import { guestGet, type Guest } from "@/lib/account";
 import type { Schemas } from "@/lib/api";
-import { BOOKING_STATUS } from "@/lib/booking-status";
+import { ACTIVE_STATUSES, BOOKING_STATUS, DEFAULT_STATUS } from "@/lib/booking-status";
 import { formatDate, todayIn } from "@/lib/dates";
 import { formatBDT } from "@/lib/pricing";
 
@@ -13,7 +13,7 @@ export const metadata = { title: "My account" };
 type Summary = Schemas["GuestBookingSummary"];
 
 function BookingRow({ b }: { b: Summary }) {
-  const s = BOOKING_STATUS[b.status] ?? BOOKING_STATUS.PENDING;
+  const s = BOOKING_STATUS[b.status] ?? DEFAULT_STATUS;
   return (
     <li>
       <Link href={`/account/bookings/${b.reference}`} className="card group flex items-stretch gap-4 overflow-hidden p-0 transition-shadow hover:shadow-float">
@@ -41,7 +41,7 @@ function BookingRow({ b }: { b: Summary }) {
 export default async function AccountPage() {
   const [me, bookings] = await Promise.all([guestGet<Guest>("/api/account/me"), guestGet<Summary[]>("/api/account/bookings")]);
   const today = todayIn();
-  const upcoming = bookings.filter((b) => b.checkOut >= today && (b.status === "PENDING" || b.status === "CONFIRMED"));
+  const upcoming = bookings.filter((b) => b.checkOut >= today && ACTIVE_STATUSES.includes(b.status));
   const past = bookings.filter((b) => !upcoming.includes(b)).reverse();
 
   return (

@@ -48,13 +48,32 @@ Browser ──► Next.js (Vercel) ──/api/* rewrite──► Rust API (Fly.i
 ### Booking correctness (the core guarantee)
 
 - Stays are `DATE` values in half-open ranges `[check_in, check_out)`. One guest's check-out day can be the next guest's check-in day. "Today" is computed in Asia/Dhaka.
-- A date is **unavailable** if it is covered by a CONFIRMED or COMPLETED booking, an event from an active imported calendar (e.g. Airbnb), or a manual block. PENDING requests do **not** hold dates. Many guests can request the same dates, and exactly one can be confirmed.
+- A date is **unavailable** if it is covered by a booking that is AWAITING_PAYMENT (until its payment deadline), PAYMENT_SUBMITTED, CONFIRMED or COMPLETED, by an event from an active imported calendar (e.g. Airbnb), or by a manual block. Requests waiting for approval do **not** hold dates. Many guests can request the same dates, and only one can be approved.
 - Every write that could create an overlap opens a transaction and takes `pg_advisory_xact_lock` for that property. It then re-checks all three sources and only then writes.
 - **Database backstop:** a PostgreSQL `EXCLUDE USING gist (property_id WITH =, daterange(check_in, check_out, '[)') WITH &&) WHERE status IN ('CONFIRMED','COMPLETED')` constraint. Even a bug or a manual SQL insert cannot create two overlapping confirmed bookings. That violation returns HTTP 409 `DATES_UNAVAILABLE`.
 - Before an admin confirms a request, the property's Airbnb calendars are re-imported if they are older than 5 minutes. A guest request triggers the same refresh after 30 minutes.
 - Nights, totals, minimum and maximum stay, guest limits, the advance window and "not in the past" are all enforced server-side. Prices are whole BDT (`BIGINT`).
 
 Tests prove this against a real PostgreSQL. In `backend/tests/booking.rs`, 20 concurrent confirmed bookings for overlapping dates race over 20 connections, and exactly one wins. Another test shows the constraint rejects raw SQL overlaps.
+
+### Approval and payment flow
+
+```
+PENDING_APPROVAL --approve--> AWAITING_PAYMENT --guest submits TrxID--> PAYMENT_SUBMITTED --host verifies--> CONFIRMED --> COMPLETED
+       |                         |      ^                                      |
+     reject                 6 h pass   '------ payment not received ----------'
+       v                         v          (new link, new 6 h)
+    REJECTED                 CANCELLED (dates released, guest emailed)
+```
+
+- **Approve** (`/admin` inbox) re-imports the Airbnb calendar first, then checks every calendar inside the property lock. If the dates are still free, they are held for **6 hours** and the guest is emailed a payment link (`/pay/{reference}?t=...`). Approval is refused until a bKash or Nagad number is set in Admin -> Settings.
+- **Deposit:** stays of 7+ nights pay 20% now and the rest at check-in; shorter stays pay in full. Amounts are always worked out by the server; anything the browser sends is ignored.
+- The guest pays by bKash/Nagad Send Money and enters the sender number and **TrxID**. A TrxID can be used only once (unique in the database). Guest-reported payments count as paid only after the host presses **Received** on `/admin/payments`.
+- **Check-ins** (`/admin/checkins`) lists confirmed stays in the next 7 days with money still due; "received" records the exact balance.
+- Every action is a conditional update: a second click, a second device or a stale page gets `409 ALREADY_HANDLED` and the page refreshes. Every action is written to the audit log and shown in the booking's History.
+- Unpaid holds expire on their own (checked on every booking, approval and once a minute); the guest gets a "booking released" email.
+- The payment link secret is stored only as a hash, sent to the API in the `X-Pay-Token` header (never in an API URL), and replaced when a payment is rejected. Signed-in guests can also pay from their account.
+- Both admin roles can handle bookings; only ADMIN can change settings, users and payment numbers.
 
 ### Airbnb calendar sync (iCal)
 
@@ -112,8 +131,8 @@ Migrations are in `backend/migrations/` and are applied automatically on server 
 | `properties` | Listing, capacity, `nightly_price` (0 = not bookable), cleaning fee, min/max nights, check-in/out times, house rules, `is_placeholder`, `ical_export_token` |
 | `property_images` and `image_blobs` | Photo metadata and order, plus the bytes (sniffed content type, ≤ 8 MB) |
 | `amenities` and `property_amenities` | Amenity catalogue (with Lucide icon names) and assignments |
-| `bookings` | Reference, dates, guests, pricing snapshot, status (PENDING / CONFIRMED / CANCELLED / COMPLETED), payment status, source, guest details, notes. Holds the **EXCLUDE** constraint |
-| `payments` | Manual payments and refunds per booking; ready for a future gateway (`provider`, `provider_ref`) |
+| `bookings` | Reference, dates, guests, pricing snapshot, status (PENDING_APPROVAL / AWAITING_PAYMENT / PAYMENT_SUBMITTED / CONFIRMED / REJECTED / CANCELLED / COMPLETED), deposit and balance, payment deadline, hashed payment-link secret, payment status, source, guest details, notes. Holds the **EXCLUDE** constraint |
+| `payments` | Per booking: kind (DEPOSIT / BALANCE / OTHER), method, amount, unique TrxID, sender number, review (SUBMITTED / VERIFIED / REJECTED) and who verified it. Only VERIFIED rows count as paid |
 | `external_calendars`, `external_calendar_events`, `calendar_sync_logs` | iCal feeds, imported events (unique per calendar and UID) and sync history |
 | `blocked_dates` | Manual blocks (exported to Airbnb) |
 | `reviews` | Genuine guest reviews added by the owner; only published ones are shown |
@@ -137,7 +156,8 @@ Migrations are in `backend/migrations/` and are applied automatically on server 
 | `SYNC_INTERVAL_MINUTES` | | iCal import interval, default 30, minimum 5 |
 | `DISABLE_SCHEDULER` | | `1` disables the in-process scheduler |
 | `RESEND_API_KEY`, `EMAIL_FROM` | | Enables email through [Resend](https://resend.com); without them emails are skipped and logged |
-| `ADMIN_NOTIFICATION_EMAIL` | | Fallback recipient for new-request emails (Admin → Settings takes precedence) |
+| `ADMIN_NOTIFY_EMAILS` | | Comma-separated host addresses for new requests and payments to verify (added to the address in Admin → Settings) |
+| `ADMIN_NOTIFICATION_EMAIL` | | Older single-address form of the above; still read |
 | `DB_MAX_CONNECTIONS`, `PORT`, `RUST_LOG`, `LOG_FORMAT` | | Default 10, 8080, info, text (use `json` in production) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | | Only read by `lakeviewstay-api create-admin` |
 
@@ -243,7 +263,8 @@ Health check: `GET /healthz` returns `{"status":"ok","database":true}`.
 ## Limitations and notes
 
 - **iCal is not real-time.** See above. Airbnb's own import refresh interval is outside our control.
-- **No online payments yet.** Payments are recorded manually (cash, bank, bKash, Nagad, card). The `payments` table has `provider` and `provider_ref` columns ready for a gateway such as SSLCommerz or bKash.
+- **No payment gateway.** Guests pay by bKash/Nagad Send Money and report the TrxID; the host checks it by hand. The `payments` table has `provider` and `provider_ref` columns ready for a gateway such as SSLCommerz or the bKash API.
+- **Coming in stage 2:** push notifications (PWA), an email outbox with retries, alerts, reminders and request-approval expiry. Stage 3: two-factor sign-in and the HOST / CO_HOST role names.
 - **Email is optional** and needs a Resend account with a verified sending domain. Without it, nothing is sent and the API logs a warning. WhatsApp links use `wa.me`; there is no WhatsApp API integration.
 - **Placeholder content.** The two seeded apartments are labelled *(placeholder)*, have price 0 (so they cannot be booked online), have no photos and are excluded from the sitemap and search indexing. Replace their name, description, location, price, rules and photos, untick *Placeholder*, and fill in Admin → Settings before launch. No property facts were invented.
 - **Client IP for rate limiting** is taken from `CLIENT_IP_HEADER` (first entry). Behind the Vercel rewrite that is `x-forwarded-for`, which Vercel sets. If the header is not configured, per-IP limits are skipped (with a startup warning) rather than lumping all visitors together; per-email limits still apply. On Railway, set `CLIENT_IP_HEADER=x-forwarded-for` as a service variable. Someone calling the API host directly could spoof it, but per-email limits, the honeypot and the database constraint still apply. To close this completely, restrict the API to traffic from your frontend (e.g. a private network or a shared-secret header).

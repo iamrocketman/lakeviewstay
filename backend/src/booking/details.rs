@@ -12,7 +12,7 @@ pub const TERMS_TEXT: &str = "I confirm these details are true. I agree to the h
 pub const MAX_ID_PHOTO_BYTES: usize = 5 * 1024 * 1024;
 /// ID photos are deleted this many days after check-out…
 pub const KEEP_ID_DAYS_AFTER_STAY: i32 = 90;
-/// …or this many days after a request is declined/cancelled (both are CANCELLED).
+/// …or this many days after a request is declined/cancelled (CANCELLED or REJECTED).
 pub const KEEP_ID_DAYS_IF_CANCELLED: i32 = 30;
 
 #[derive(Clone)]
@@ -87,8 +87,8 @@ pub async fn purge_old_id_photos(pool: &PgPool) -> sqlx::Result<u64> {
         "UPDATE booking_guest_details d SET id_photo = NULL, id_photo_purged_at = now()
            FROM bookings b
           WHERE b.id = d.booking_id AND d.id_photo IS NOT NULL
-            AND (   (b.status IN ('PENDING','CONFIRMED','COMPLETED') AND b.check_out < CURRENT_DATE - $1)
-                 OR (b.status = 'CANCELLED' AND COALESCE(b.cancelled_at, b.updated_at) < now() - make_interval(days => $2)))",
+            AND (   (b.status IN ('PENDING_APPROVAL','AWAITING_PAYMENT','PAYMENT_SUBMITTED','CONFIRMED','COMPLETED') AND b.check_out < CURRENT_DATE - $1)
+                 OR (b.status IN ('CANCELLED','REJECTED') AND COALESCE(b.cancelled_at, b.updated_at) < now() - make_interval(days => $2)))",
     )
     .bind(KEEP_ID_DAYS_AFTER_STAY)
     .bind(KEEP_ID_DAYS_IF_CANCELLED)

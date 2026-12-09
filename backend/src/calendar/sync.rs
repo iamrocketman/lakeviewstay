@@ -278,9 +278,11 @@ async fn run_sync(
             .map_err(db)?;
     }
 
-    let confirmed: Vec<(NaiveDate, NaiveDate)> = sqlx::query_as(
-        "SELECT check_in, check_out FROM bookings WHERE property_id = $1 AND status IN ('CONFIRMED','COMPLETED') AND check_out > $2",
-    )
+    let confirmed: Vec<(NaiveDate, NaiveDate)> = sqlx::query_as(concat!(
+        "SELECT check_in, check_out FROM bookings WHERE property_id = $1 AND status IN ",
+        crate::held_statuses!(),
+        " AND check_out > $2"
+    ))
     .bind(cal.property_id)
     .bind(today)
     .fetch_all(&mut *tx)
@@ -362,7 +364,11 @@ pub async fn build_property_export(pool: &PgPool, token: &str) -> sqlx::Result<O
     };
     let from = add_days(today_in(parse_tz(&tz), Utc::now()), -30);
     let bookings: Vec<(Uuid, NaiveDate, NaiveDate, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id, check_in, check_out, updated_at FROM bookings WHERE property_id = $1 AND status IN ('CONFIRMED','COMPLETED') AND check_out > $2 ORDER BY check_in",
+        concat!(
+            "SELECT id, check_in, check_out, updated_at FROM bookings WHERE property_id = $1 AND status IN ",
+            crate::held_statuses!(),
+            " AND NOT (status = 'AWAITING_PAYMENT' AND payment_expires_at < now()) AND check_out > $2 ORDER BY check_in"
+        ),
     )
     .bind(pid)
     .bind(from)

@@ -47,7 +47,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Withdraw a PENDING request. Confirmed bookings must be cancelled by the host. */
+        /** Withdraw a request that is waiting for approval or for payment. Once paid, the host handles changes. */
         post: operations["account_post_bookings_cancel"];
         delete?: never;
         options?: never;
@@ -311,6 +311,43 @@ export interface paths {
         patch: operations["admin_booking_update"];
         trace?: never;
     };
+    "/api/admin/bookings/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a request: fresh Airbnb check first; if free, hold the dates for 6 hours and
+         *     email the guest a payment link.
+         */
+        post: operations["approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/bookings/{id}/balance-received": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the remaining balance was paid (the amount is worked out here). */
+        post: operations["balance_received"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/bookings/{id}/cancel": {
         parameters: {
             query?: never;
@@ -387,6 +424,57 @@ export interface paths {
         put?: never;
         /** Record a manual payment; the booking's payment status is recalculated. */
         post: operations["add_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/bookings/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a request that is still waiting for approval. */
+        post: operations["reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/bookings/{id}/reject-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The payment can't be found: back to waiting for payment, with a fresh 6-hour window. */
+        post: operations["reject_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/bookings/{id}/verify-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The money has arrived: confirm the booking (only while PAYMENT_SUBMITTED). */
+        post: operations["verify_payment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -476,6 +564,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/checkins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Confirmed stays starting in the next 7 days (or already in progress) with a balance due. */
+        get: operations["checkins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Small, fast numbers for the header badge (polled by open admin pages). */
+        get: operations["counts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/dashboard": {
         parameters: {
             query?: never;
@@ -506,6 +628,40 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["update_image"];
+        trace?: never;
+    };
+    "/api/admin/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** New requests (newest first) and approved bookings waiting for the guest's payment. */
+        get: operations["inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/payments-to-verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Guest payments waiting for verification, oldest first. */
+        get: operations["payments_to_verify"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/admin/properties": {
@@ -856,6 +1012,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pay/{reference}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What to pay, where, and by when. The secret from the payment link goes in the
+         *     `X-Pay-Token` header (never the URL, so it stays out of request logs).
+         */
+        get: operations["get_pay"];
+        put?: never;
+        /** Report a bKash/Nagad payment. The booking moves to PAYMENT_SUBMITTED for the host to verify. */
+        post: operations["submit_pay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/properties": {
         parameters: {
             query?: never;
@@ -973,6 +1150,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ActionBody: {
+            /** @description For "balance received": CASH | BKASH | NAGAD | BANK_TRANSFER | CARD | OTHER (default CASH) */
+            method?: string | null;
+            /** @description Email the guest (default true) */
+            notify?: boolean | null;
+            /** @description Shown to the guest (reject / reject payment) */
+            reason?: string | null;
+        };
         AdminBookingBody: {
             checkIn: string;
             checkOut: string;
@@ -1090,6 +1275,18 @@ export interface components {
             startDate: string;
         };
         Booking: {
+            /**
+             * Format: date-time
+             * @description Answer the request by this time
+             */
+            approvalExpiresAt?: string | null;
+            /** Format: date-time */
+            approvedAt?: string | null;
+            /**
+             * Format: int64
+             * @description Paid at check-in
+             */
+            balanceAmount: number;
             cancelReason?: string | null;
             /** Format: date-time */
             cancelledAt?: string | null;
@@ -1104,6 +1301,11 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             currency: string;
+            /**
+             * Format: int64
+             * @description Paid first (20% for stays of 7+ nights, otherwise the full total)
+             */
+            depositAmount: number;
             guestEmail: string;
             guestMessage?: string | null;
             guestName: string;
@@ -1117,10 +1319,17 @@ export interface components {
             nightlyRate: number;
             /** Format: int32 */
             nights: number;
+            /**
+             * Format: date-time
+             * @description Guest must submit payment by this time once approved
+             */
+            paymentExpiresAt?: string | null;
             paymentStatus: string;
             /** Format: uuid */
             propertyId: string;
             reference: string;
+            /** Format: date-time */
+            rejectedAt?: string | null;
             source: string;
             status: string;
             /** Format: int64 */
@@ -1130,12 +1339,30 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        BookingAuditEntry: {
+            action: string;
+            /** @description Who did it: an admin's email, or empty for the guest / the system */
+            actor?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            details?: unknown;
+        };
         BookingCreated: {
+            /**
+             * Format: int64
+             * @description Paid at check-in
+             */
+            balanceAmount: number;
             /** Format: date */
             checkIn: string;
             /** Format: date */
             checkOut: string;
             currency: string;
+            /**
+             * Format: int64
+             * @description Paid after approval
+             */
+            depositAmount: number;
             /** Format: int32 */
             guests: number;
             /** Format: int32 */
@@ -1148,6 +1375,8 @@ export interface components {
         BookingDetail: {
             /** Format: int64 */
             amountPaid: number;
+            /** @description Every recorded change to this booking, newest first */
+            auditLog: components["schemas"]["BookingAuditEntry"][];
             booking: components["schemas"]["Booking"];
             /** @description Other bookings/blocks/external events overlapping this one (for PENDING review) */
             conflicts: components["schemas"]["Conflict"][];
@@ -1307,6 +1536,28 @@ export interface components {
         };
         /** @enum {string} */
         ConflictKind: "booking" | "external" | "block";
+        Counts: {
+            /**
+             * Format: int64
+             * @description Confirmed stays starting within 3 days (or in progress) with a balance still due
+             */
+            balancesDue: number;
+            /**
+             * Format: date-time
+             * @description Newest request time, so an open page can tell a new one arrived
+             */
+            latestRequestAt?: string | null;
+            /**
+             * Format: int64
+             * @description Guest payments waiting for verification
+             */
+            paymentsToVerify: number;
+            /**
+             * Format: int64
+             * @description New requests waiting for approve / reject
+             */
+            pendingApproval: number;
+        };
         Dashboard: {
             /** Format: int64 */
             activeProperties: number;
@@ -1368,6 +1619,16 @@ export interface components {
             address?: string | null;
             /** @description True while a private street address is being held back until confirmation */
             addressAfterConfirmation: boolean;
+            /**
+             * Format: int64
+             * @description Money the host has received and verified
+             */
+            amountPaid: number;
+            /**
+             * Format: int64
+             * @description Paid at check-in
+             */
+            balanceAmount: number;
             cancelReason?: string | null;
             /** Format: date-time */
             cancelledAt?: string | null;
@@ -1377,6 +1638,11 @@ export interface components {
             cleaningFee: number;
             /** Format: date-time */
             confirmedAt?: string | null;
+            /**
+             * Format: int64
+             * @description Paid first (after approval)
+             */
+            depositAmount: number;
             guestMessage?: string | null;
             guestName: string;
             guestPhone: string;
@@ -1389,6 +1655,11 @@ export interface components {
             longitude?: number | null;
             /** Format: int64 */
             nightlyRate: number;
+            /**
+             * Format: date-time
+             * @description While AWAITING_PAYMENT: pay before this time (the page at /pay/{reference} takes the payment)
+             */
+            paymentExpiresAt?: string | null;
             /** Format: int64 */
             subtotal: number;
         };
@@ -1409,7 +1680,7 @@ export interface components {
             propertyName: string;
             propertySlug: string;
             reference: string;
-            /** @description PENDING | CONFIRMED | CANCELLED | COMPLETED */
+            /** @description PENDING_APPROVAL | AWAITING_PAYMENT | PAYMENT_SUBMITTED | CONFIRMED | REJECTED | CANCELLED | COMPLETED */
             status: string;
             /** Format: int64 */
             totalAmount: number;
@@ -1461,6 +1732,12 @@ export interface components {
         ImagePatch: {
             alt: string;
         };
+        Inbox: {
+            /** @description Approved, guest has not paid yet (dates held until paymentExpiresAt) */
+            awaitingPayment: components["schemas"]["QueueItem"][];
+            /** @description Newest first */
+            pending: components["schemas"]["QueueItem"][];
+        };
         LoginBody: {
             email: string;
             password: string;
@@ -1511,6 +1788,49 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        PayBody: {
+            /** @description BKASH | NAGAD */
+            method: string;
+            /** @description The number the money was sent from */
+            senderNumber: string;
+            /** @description Secret from the payment link (not needed when signed in as the booking's guest) */
+            t?: string | null;
+            /** @description Transaction ID from the bKash/Nagad confirmation SMS */
+            trxId: string;
+        };
+        PayInfo: {
+            /**
+             * Format: int64
+             * @description Pay at check-in
+             */
+            balanceAmount: number;
+            bkashNumber: string;
+            /** Format: date */
+            checkIn: string;
+            /** Format: date */
+            checkOut: string;
+            /**
+             * Format: int64
+             * @description Pay this now
+             */
+            depositAmount: number;
+            guestName: string;
+            /** Format: int32 */
+            guests: number;
+            nagadNumber: string;
+            /** Format: int32 */
+            nights: number;
+            /** Format: date-time */
+            paymentExpiresAt?: string | null;
+            paymentInstructions: string;
+            propertyName: string;
+            reference: string;
+            status: string;
+            /** @description The TrxID the guest already submitted (while waiting for verification) */
+            submittedTrxId?: string | null;
+            /** Format: int64 */
+            totalAmount: number;
+        };
         PaymentBody: {
             /** Format: int64 */
             amount: number;
@@ -1528,13 +1848,22 @@ export interface components {
             currency: string;
             /** Format: uuid */
             id: string;
+            /** @description DEPOSIT | BALANCE | OTHER */
+            kind: string;
             method: string;
             notes?: string | null;
             /** Format: date-time */
             paidAt?: string | null;
             provider?: string | null;
             providerRef?: string | null;
+            /** @description SUBMITTED (by guest, not yet checked) | VERIFIED | REJECTED */
+            review: string;
+            senderNumber?: string | null;
             status: string;
+            /** @description bKash/Nagad transaction id given by the guest */
+            trxId?: string | null;
+            /** Format: date-time */
+            verifiedAt?: string | null;
         };
         PriceQuote: {
             /** Format: int64 */
@@ -1704,8 +2033,68 @@ export interface components {
             phone: string;
             whatsapp: string;
         };
+        QueueItem: {
+            /**
+             * Format: int64
+             * @description Verified money received so far
+             */
+            amountPaid: number;
+            /** Format: date-time */
+            approvalExpiresAt?: string | null;
+            /** @description "free" or "clash", from Airbnb, manual blocks and other held bookings */
+            availability: string;
+            /** Format: int64 */
+            balanceAmount: number;
+            /**
+             * Format: date-time
+             * @description Oldest "last successful Airbnb check" among this property's active calendars
+             *     (null if it has none). Shows how fresh the availability above is.
+             */
+            calendarCheckedAt?: string | null;
+            /** @description True when the property has a calendar that has never synced or whose last attempt failed */
+            calendarProblem: boolean;
+            /** Format: date */
+            checkIn: string;
+            /** Format: date */
+            checkOut: string;
+            /** @description What it clashes with */
+            clashes: string[];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int64 */
+            depositAmount: number;
+            guestEmail: string;
+            guestName: string;
+            guestPhone: string;
+            /** Format: int32 */
+            guests: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            nights: number;
+            payment?: components["schemas"]["SubmittedPayment"] | null;
+            /** Format: date-time */
+            paymentExpiresAt?: string | null;
+            /** Format: uuid */
+            propertyId: string;
+            propertyName: string;
+            reference: string;
+            status: string;
+            /** Format: int64 */
+            totalAmount: number;
+        };
         QuoteDto: {
             available: boolean;
+            /**
+             * Format: int64
+             * @description Paid at check-in
+             */
+            balanceAmount: number;
+            /**
+             * Format: int64
+             * @description Paid after the host approves (20% for stays of 7+ nights, otherwise the full total)
+             */
+            depositAmount: number;
             quote: components["schemas"]["PriceQuote"];
         };
         ResetBody: {
@@ -1739,11 +2128,16 @@ export interface components {
         };
         SettingsDto: {
             address: string;
+            /** @description bKash number guests send money to (shown on the payment page) */
+            bkashNumber?: string;
             businessName: string;
             email: string;
             facebookUrl: string;
             instagramUrl: string;
+            nagadNumber?: string;
             notificationEmail: string;
+            /** @description Extra payment note for guests, e.g. "Use Send Money and put your reference as the note" */
+            paymentInstructions?: string;
             phone: string;
             whatsapp: string;
         };
@@ -1752,6 +2146,17 @@ export interface components {
             name: string;
             password: string;
             phone?: string | null;
+        };
+        SubmittedPayment: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            method: string;
+            senderNumber?: string | null;
+            trxId?: string | null;
         };
         SyncLogDto: {
             /** Format: int32 */
@@ -2470,6 +2875,73 @@ export interface operations {
             };
         };
     };
+    approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Booking"];
+                };
+            };
+            /** @description ALREADY_HANDLED (data.status) or DATES_UNAVAILABLE (data.conflicts) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    balance_received: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Booking"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     cancel: {
         parameters: {
             query?: never;
@@ -2604,6 +3076,105 @@ export interface operations {
             };
         };
     };
+    reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Booking"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reject_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Booking"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    verify_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Booking"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     calendar: {
         parameters: {
             query: {
@@ -2731,6 +3302,44 @@ export interface operations {
             };
         };
     };
+    checkins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueItem"][];
+                };
+            };
+        };
+    };
+    counts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Counts"];
+                };
+            };
+        };
+    };
     dashboard: {
         parameters: {
             query?: never;
@@ -2789,6 +3398,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    inbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Inbox"];
+                };
+            };
+        };
+    };
+    payments_to_verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueItem"][];
+                };
             };
         };
     };
@@ -3471,6 +4118,88 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    get_pay: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Secret from the payment link */
+                "X-Pay-Token"?: string | null;
+            };
+            path: {
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayInfo"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    submit_pay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayInfo"];
+                };
+            };
+            /** @description ALREADY_HANDLED, PAYMENT_WINDOW_CLOSED or DUPLICATE_TRX_ID */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
         };
     };

@@ -6,7 +6,8 @@ mod common;
 
 use common::*;
 use futures_util::future::join_all;
-use lakeviewstay_api::booking::service::{Source, cancel_booking, confirm_booking, create_booking};
+use lakeviewstay_api::booking::flow;
+use lakeviewstay_api::booking::service::{Source, create_booking};
 use lakeviewstay_api::error::AppError;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -57,7 +58,7 @@ async fn exactly_one_of_20_concurrent_overlapping_confirmed_bookings_wins(pool: 
 }
 
 #[sqlx::test]
-async fn many_pending_requests_but_only_one_confirmation(pool: PgPool) {
+async fn many_pending_requests_but_only_one_approval(pool: PgPool) {
     let wide = wide_pool(&pool, 10).await;
     let p = make_property(&wide, PropOpts::default()).await;
     let mut ids = vec![];
@@ -71,13 +72,13 @@ async fn many_pending_requests_but_only_one_confirmation(pool: PgPool) {
         )
         .await
         .unwrap();
-        assert_eq!(b.status, "PENDING");
+        assert_eq!(b.status, "PENDING_APPROVAL");
         ids.push(b.id);
     }
     let results = join_all(ids.iter().map(|id| {
         let wide = wide.clone();
         let id = *id;
-        tokio::spawn(async move { confirm_booking(&wide, id).await })
+        tokio::spawn(async move { flow::approve(&wide, id).await })
     }))
     .await;
     assert_eq!(
@@ -109,7 +110,7 @@ async fn many_pending_requests_but_only_one_confirmation(pool: PgPool) {
     )
     .await
     .unwrap();
-    assert_eq!(b.status, "PENDING");
+    assert_eq!(b.status, "PENDING_APPROVAL");
 }
 
 #[sqlx::test]
@@ -124,7 +125,7 @@ async fn cancelling_frees_dates(pool: PgPool) {
     )
     .await
     .unwrap();
-    cancel_booking(&pool, b.id, Some("test".into()))
+    flow::cancel(&pool, b.id, Some("test".into()))
         .await
         .unwrap();
     let again = create_booking(
@@ -139,8 +140,8 @@ async fn cancelling_frees_dates(pool: PgPool) {
     assert_eq!(again.status, "CONFIRMED");
     // cancelled bookings can't be cancelled twice
     assert_eq!(
-        code(&cancel_booking(&pool, b.id, None).await.unwrap_err()),
-        "INVALID_STATE"
+        code(&flow::cancel(&pool, b.id, None).await.unwrap_err()),
+        "ALREADY_HANDLED"
     );
 }
 
@@ -175,7 +176,7 @@ async fn blocks_and_external_events_prevent_requests_and_confirmation(pool: PgPo
     .unwrap();
     let cal = add_external_event(&pool, p, "2030-05-22", "2030-05-25").await;
     assert_eq!(
-        code(&confirm_booking(&pool, req.id).await.unwrap_err()),
+        code(&flow::approve(&pool, req.id).await.err().unwrap()),
         "DATES_UNAVAILABLE"
     );
 
@@ -186,8 +187,13 @@ async fn blocks_and_external_events_prevent_requests_and_confirmation(pool: PgPo
         .await
         .unwrap();
     assert_eq!(
-        confirm_booking(&pool, req.id).await.unwrap().status,
-        "CONFIRMED"
+        flow::approve(&pool, req.id)
+            .await
+            .ok()
+            .unwrap()
+            .booking
+            .status,
+        "AWAITING_PAYMENT"
     );
 }
 
@@ -275,8 +281,8 @@ async fn exclusion_constraint_rejects_overlap_even_without_app_checks(pool: PgPo
     let p = make_property(&pool, PropOpts::default()).await;
     let ins = |r: &'static str, a: &'static str, b: &'static str, status: &'static str| {
         sqlx::query(
-            "INSERT INTO bookings (reference, property_id, check_in, check_out, nights, guests, guest_name, guest_email, guest_phone, nightly_rate, subtotal, total_amount, status)
-             VALUES ($1,$2,$3::date,$4::date,2,1,'x','x@x.com','+8801700000000',1,2,2,$5)",
+            "INSERT INTO bookings (reference, property_id, check_in, check_out, nights, guests, guest_name, guest_email, guest_phone, nightly_rate, subtotal, total_amount, deposit_amount, status)
+             VALUES ($1,$2,$3::date,$4::date,2,1,'x','x@x.com','+8801700000000',1,2,2,2,$5)",
         )
         .bind(r)
         .bind(p)
@@ -297,10 +303,15 @@ async fn exclusion_constraint_rejects_overlap_even_without_app_checks(pool: PgPo
         Some("23P01")
     );
     // pending may overlap (pending does not hold dates)
-    ins("LS-RAW00003", "2030-07-02", "2030-07-04", "PENDING")
-        .execute(&pool)
-        .await
-        .unwrap();
+    ins(
+        "LS-RAW00003",
+        "2030-07-02",
+        "2030-07-04",
+        "PENDING_APPROVAL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     // and confirming that pending one via raw UPDATE is also rejected by the DB
     let err =
         sqlx::query("UPDATE bookings SET status = 'CONFIRMED' WHERE reference = 'LS-RAW00003'")

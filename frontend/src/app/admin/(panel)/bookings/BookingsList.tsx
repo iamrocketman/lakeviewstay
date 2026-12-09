@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ErrorNote, fmtDate, formatBDT, Loading, PageHeader, StatusBadge, useLoad } from "@/components/admin/kit";
 import type { Schemas } from "@/lib/client";
 
-const STATUSES = ["", "PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"];
+const STATUSES = ["", "PENDING_APPROVAL", "AWAITING_PAYMENT", "PAYMENT_SUBMITTED", "CONFIRMED", "COMPLETED", "REJECTED", "CANCELLED"];
 
 export function BookingsList() {
   const sp = useSearchParams();
@@ -48,7 +48,7 @@ export function BookingsList() {
           <Input name="q" defaultValue={sp.get("q") ?? ""} placeholder="Reference, name, email or phone" className="pl-9" />
         </div>
         <select className="h-9 rounded-md border bg-card px-3 text-sm" value={sp.get("status") ?? ""} onChange={(e) => set("status", e.target.value)} aria-label="Status">
-          {STATUSES.map((s) => <option key={s} value={s}>{s ? s[0] + s.slice(1).toLowerCase() : "All statuses"}</option>)}
+          {STATUSES.map((s) => <option key={s} value={s}>{s ? (s[0] + s.slice(1).toLowerCase()).replace(/_/g, " ") : "All statuses"}</option>)}
         </select>
         <select className="h-9 rounded-md border bg-card px-3 text-sm" value={sp.get("propertyId") ?? ""} onChange={(e) => set("propertyId", e.target.value)} aria-label="Property">
           <option value="">All properties</option>

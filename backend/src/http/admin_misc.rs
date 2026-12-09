@@ -58,7 +58,7 @@ pub async fn dashboard(State(s): State<AppState>, _u: AdminUser) -> AppResult<Js
     .fetch_one(p)
     .await?;
     let (total_bookings, pending_requests, confirmed_upcoming): (i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE status <> 'CANCELLED'), count(*) FILTER (WHERE status = 'PENDING'),
+        "SELECT count(*) FILTER (WHERE status NOT IN ('CANCELLED','REJECTED')), count(*) FILTER (WHERE status = 'PENDING_APPROVAL'),
                 count(*) FILTER (WHERE status = 'CONFIRMED' AND check_out >= $1) FROM bookings",
     )
     .bind(today)
@@ -86,7 +86,7 @@ pub async fn dashboard(State(s): State<AppState>, _u: AdminUser) -> AppResult<Js
     let recent_requests: Vec<BookingListItem> = sqlx::query_as(
         "SELECT b.id, b.reference, b.property_id, p.name AS property_name, b.check_in, b.check_out, b.nights, b.guests, b.guest_name, b.guest_email, b.guest_phone, b.total_amount, b.status, b.payment_status, b.source, b.created_at
            FROM bookings b JOIN properties p ON p.id = b.property_id
-          WHERE b.status = 'PENDING' ORDER BY b.created_at DESC LIMIT 10",
+          WHERE b.status = 'PENDING_APPROVAL' ORDER BY b.created_at DESC LIMIT 10",
     )
     .fetch_all(p)
     .await?;
@@ -163,6 +163,14 @@ pub struct SettingsDto {
     pub facebook_url: String,
     pub instagram_url: String,
     pub notification_email: String,
+    /// bKash number guests send money to (shown on the payment page)
+    #[serde(default)]
+    pub bkash_number: String,
+    #[serde(default)]
+    pub nagad_number: String,
+    /// Extra payment note for guests, e.g. "Use Send Money and put your reference as the note"
+    #[serde(default)]
+    pub payment_instructions: String,
 }
 
 #[utoipa::path(get, path = "/api/admin/settings", tag = "admin", responses((status = 200, body = SettingsDto)))]
@@ -171,7 +179,7 @@ pub async fn get_settings(
     _u: AdminUser,
 ) -> AppResult<Json<SettingsDto>> {
     Ok(Json(
-        sqlx::query_as("SELECT business_name, phone, whatsapp, email, address, facebook_url, instagram_url, notification_email FROM site_settings WHERE id = 1")
+        sqlx::query_as("SELECT business_name, phone, whatsapp, email, address, facebook_url, instagram_url, notification_email, bkash_number, nagad_number, payment_instructions FROM site_settings WHERE id = 1")
             .fetch_one(&s.pool)
             .await?,
     ))
@@ -214,12 +222,30 @@ pub async fn put_settings(
     let address = util::text(&mut e, "address", &b.address, 0, 300);
     let facebook_url = https_or_empty(&mut e, "facebookUrl", &b.facebook_url);
     let instagram_url = https_or_empty(&mut e, "instagramUrl", &b.instagram_url);
+    let wallet = |e: &mut Errors, field: &str, v: &str| -> String {
+        if v.trim().is_empty() {
+            String::new()
+        } else {
+            util::phone(e, field, v)
+        }
+    };
+    let bkash_number = wallet(&mut e, "bkashNumber", &b.bkash_number);
+    let nagad_number = wallet(&mut e, "nagadNumber", &b.nagad_number);
+    let payment_instructions = util::text(
+        &mut e,
+        "paymentInstructions",
+        &b.payment_instructions,
+        0,
+        500,
+    );
     e.finish()?;
     let r: SettingsDto = sqlx::query_as(
-        "UPDATE site_settings SET business_name=$1, phone=$2, whatsapp=$3, email=$4, address=$5, facebook_url=$6, instagram_url=$7, notification_email=$8 WHERE id = 1
-         RETURNING business_name, phone, whatsapp, email, address, facebook_url, instagram_url, notification_email",
+        "UPDATE site_settings SET business_name=$1, phone=$2, whatsapp=$3, email=$4, address=$5, facebook_url=$6, instagram_url=$7, notification_email=$8,
+                bkash_number=$9, nagad_number=$10, payment_instructions=$11 WHERE id = 1
+         RETURNING business_name, phone, whatsapp, email, address, facebook_url, instagram_url, notification_email, bkash_number, nagad_number, payment_instructions",
     )
     .bind(business_name).bind(phone).bind(whatsapp).bind(email).bind(address).bind(facebook_url).bind(instagram_url).bind(notification_email)
+    .bind(bkash_number).bind(nagad_number).bind(payment_instructions)
     .fetch_one(&s.pool)
     .await?;
     audit(

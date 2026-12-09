@@ -85,7 +85,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Withdraw a PENDING request. Confirmed bookings must be cancelled by the host.",
+        "summary": "Withdraw a request that is waiting for approval or for payment. Once paid, the host handles changes.",
         "operationId": "account_post_bookings_cancel",
         "parameters": [
           {
@@ -847,6 +847,107 @@
         }
       }
     },
+    "/api/admin/bookings/{id}/approve": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Approve a request: fresh Airbnb check first; if free, hold the dates for 6 hours and\nemail the guest a payment link.",
+        "operationId": "approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Booking"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_HANDLED (data.status) or DATES_UNAVAILABLE (data.conflicts)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/bookings/{id}/balance-received": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Record that the remaining balance was paid (the amount is worked out here).",
+        "operationId": "balance_received",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Booking"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/bookings/{id}/cancel": {
       "post": {
         "tags": [
@@ -1053,6 +1154,156 @@
         }
       }
     },
+    "/api/admin/bookings/{id}/reject": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reject a request that is still waiting for approval.",
+        "operationId": "reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Booking"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/bookings/{id}/reject-payment": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The payment can't be found: back to waiting for payment, with a fresh 6-hour window.",
+        "operationId": "reject_payment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Booking"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/bookings/{id}/verify-payment": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The money has arrived: confirm the booking (only while PAYMENT_SUBMITTED).",
+        "operationId": "verify_payment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Booking"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/calendar": {
       "get": {
         "tags": [
@@ -1245,6 +1496,49 @@
         }
       }
     },
+    "/api/admin/checkins": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Confirmed stays starting in the next 7 days (or already in progress) with a balance due.",
+        "operationId": "checkins",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QueueItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/counts": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Small, fast numbers for the header badge (polled by open admin pages).",
+        "operationId": "counts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Counts"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/dashboard": {
       "get": {
         "tags": [
@@ -1313,6 +1607,49 @@
         },
         "responses": {
           "204": {}
+        }
+      }
+    },
+    "/api/admin/inbox": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "New requests (newest first) and approved bookings waiting for the guest's payment.",
+        "operationId": "inbox",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inbox"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/payments-to-verify": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Guest payments waiting for verification, oldest first.",
+        "operationId": "payments_to_verify",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QueueItem"
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2158,6 +2495,123 @@
         }
       }
     },
+    "/api/pay/{reference}": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "What to pay, where, and by when. The secret from the payment link goes in the\n`X-Pay-Token` header (never the URL, so it stays out of request logs).",
+        "operationId": "get_pay",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Pay-Token",
+            "in": "header",
+            "description": "Secret from the payment link",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Report a bKash/Nagad payment. The booking moves to PAYMENT_SUBMITTED for the host to verify.",
+        "operationId": "submit_pay",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_HANDLED, PAYMENT_WINDOW_CLOSED or DUPLICATE_TRX_ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/properties": {
       "get": {
         "tags": [
@@ -2462,6 +2916,32 @@
   },
   "components": {
     "schemas": {
+      "ActionBody": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For \"balance received\": CASH | BKASH | NAGAD | BANK_TRANSFER | CARD | OTHER (default CASH)"
+          },
+          "notify": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Email the guest (default true)"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shown to the guest (reject / reject payment)"
+          }
+        }
+      },
       "AdminBookingBody": {
         "type": "object",
         "required": [
@@ -2886,10 +3366,32 @@
           "status",
           "paymentStatus",
           "source",
+          "depositAmount",
+          "balanceAmount",
           "createdAt",
           "updatedAt"
         ],
         "properties": {
+          "approvalExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Answer the request by this time"
+          },
+          "approvedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "balanceAmount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Paid at check-in"
+          },
           "cancelReason": {
             "type": [
               "string",
@@ -2929,6 +3431,11 @@
           "currency": {
             "type": "string"
           },
+          "depositAmount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Paid first (20% for stays of 7+ nights, otherwise the full total)"
+          },
           "guestEmail": {
             "type": "string"
           },
@@ -2966,6 +3473,14 @@
             "type": "integer",
             "format": "int32"
           },
+          "paymentExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Guest must submit payment by this time once approved"
+          },
           "paymentStatus": {
             "type": "string"
           },
@@ -2975,6 +3490,13 @@
           },
           "reference": {
             "type": "string"
+          },
+          "rejectedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "source": {
             "type": "string"
@@ -2996,6 +3518,30 @@
           }
         }
       },
+      "BookingAuditEntry": {
+        "type": "object",
+        "required": [
+          "action",
+          "createdAt"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who did it: an admin's email, or empty for the guest / the system"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "details": {}
+        }
+      },
       "BookingCreated": {
         "type": "object",
         "required": [
@@ -3006,9 +3552,16 @@
           "nights",
           "guests",
           "totalAmount",
-          "currency"
+          "currency",
+          "depositAmount",
+          "balanceAmount"
         ],
         "properties": {
+          "balanceAmount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Paid at check-in"
+          },
           "checkIn": {
             "type": "string",
             "format": "date"
@@ -3019,6 +3572,11 @@
           },
           "currency": {
             "type": "string"
+          },
+          "depositAmount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Paid after approval"
           },
           "guests": {
             "type": "integer",
@@ -3049,12 +3607,20 @@
           "payments",
           "amountPaid",
           "conflicts",
-          "overlappingPending"
+          "overlappingPending",
+          "auditLog"
         ],
         "properties": {
           "amountPaid": {
             "type": "integer",
             "format": "int64"
+          },
+          "auditLog": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookingAuditEntry"
+            },
+            "description": "Every recorded change to this booking, newest first"
           },
           "booking": {
             "$ref": "#/components/schemas/Booking"
@@ -3563,6 +4129,39 @@
           "block"
         ]
       },
+      "Counts": {
+        "type": "object",
+        "required": [
+          "pendingApproval",
+          "paymentsToVerify",
+          "balancesDue"
+        ],
+        "properties": {
+          "balancesDue": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Confirmed stays starting within 3 days (or in progress) with a balance still due"
+          },
+          "latestRequestAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Newest request time, so an open page can tell a new one arrived"
+          },
+          "paymentsToVerify": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Guest payments waiting for verification"
+          },
+          "pendingApproval": {
+            "type": "integer",
+            "format": "int64",
+            "description": "New requests waiting for approve / reject"
+          }
+        }
+      },
       "Dashboard": {
         "type": "object",
         "required": [
@@ -3724,7 +4323,10 @@
               "checkOutTime",
               "houseRules",
               "location",
-              "addressAfterConfirmation"
+              "addressAfterConfirmation",
+              "depositAmount",
+              "balanceAmount",
+              "amountPaid"
             ],
             "properties": {
               "address": {
@@ -3737,6 +4339,16 @@
               "addressAfterConfirmation": {
                 "type": "boolean",
                 "description": "True while a private street address is being held back until confirmation"
+              },
+              "amountPaid": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Money the host has received and verified"
+              },
+              "balanceAmount": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Paid at check-in"
               },
               "cancelReason": {
                 "type": [
@@ -3767,6 +4379,11 @@
                   "null"
                 ],
                 "format": "date-time"
+              },
+              "depositAmount": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Paid first (after approval)"
               },
               "guestMessage": {
                 "type": [
@@ -3807,6 +4424,14 @@
               "nightlyRate": {
                 "type": "integer",
                 "format": "int64"
+              },
+              "paymentExpiresAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "While AWAITING_PAYMENT: pay before this time (the page at /pay/{reference} takes the payment)"
               },
               "subtotal": {
                 "type": "integer",
@@ -3876,7 +4501,7 @@
           },
           "status": {
             "type": "string",
-            "description": "PENDING | CONFIRMED | CANCELLED | COMPLETED"
+            "description": "PENDING_APPROVAL | AWAITING_PAYMENT | PAYMENT_SUBMITTED | CONFIRMED | REJECTED | CANCELLED | COMPLETED"
           },
           "totalAmount": {
             "type": "integer",
@@ -4052,6 +4677,29 @@
           }
         }
       },
+      "Inbox": {
+        "type": "object",
+        "required": [
+          "pending",
+          "awaitingPayment"
+        ],
+        "properties": {
+          "awaitingPayment": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueItem"
+            },
+            "description": "Approved, guest has not paid yet (dates held until paymentExpiresAt)"
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueItem"
+            },
+            "description": "Newest first"
+          }
+        }
+      },
       "LoginBody": {
         "type": "object",
         "required": [
@@ -4216,6 +4864,121 @@
           }
         }
       },
+      "PayBody": {
+        "type": "object",
+        "required": [
+          "method",
+          "senderNumber",
+          "trxId"
+        ],
+        "properties": {
+          "method": {
+            "type": "string",
+            "description": "BKASH | NAGAD"
+          },
+          "senderNumber": {
+            "type": "string",
+            "description": "The number the money was sent from"
+          },
+          "t": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Secret from the payment link (not needed when signed in as the booking's guest)"
+          },
+          "trxId": {
+            "type": "string",
+            "description": "Transaction ID from the bKash/Nagad confirmation SMS"
+          }
+        }
+      },
+      "PayInfo": {
+        "type": "object",
+        "required": [
+          "reference",
+          "status",
+          "propertyName",
+          "guestName",
+          "checkIn",
+          "checkOut",
+          "nights",
+          "guests",
+          "totalAmount",
+          "depositAmount",
+          "balanceAmount",
+          "bkashNumber",
+          "nagadNumber",
+          "paymentInstructions"
+        ],
+        "properties": {
+          "balanceAmount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pay at check-in"
+          },
+          "bkashNumber": {
+            "type": "string"
+          },
+          "checkIn": {
+            "type": "string",
+            "format": "date"
+          },
+          "checkOut": {
+            "type": "string",
+            "format": "date"
+          },
+          "depositAmount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pay this now"
+          },
+          "guestName": {
+            "type": "string"
+          },
+          "guests": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nagadNumber": {
+            "type": "string"
+          },
+          "nights": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "paymentExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "paymentInstructions": {
+            "type": "string"
+          },
+          "propertyName": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "submittedTrxId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The TrxID the guest already submitted (while waiting for verification)"
+          },
+          "totalAmount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "PaymentBody": {
         "type": "object",
         "required": [
@@ -4254,7 +5017,9 @@
           "currency",
           "method",
           "status",
-          "createdAt"
+          "createdAt",
+          "kind",
+          "review"
         ],
         "properties": {
           "amount": {
@@ -4271,6 +5036,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "DEPOSIT | BALANCE | OTHER"
           },
           "method": {
             "type": "string"
@@ -4300,8 +5069,32 @@
               "null"
             ]
           },
+          "review": {
+            "type": "string",
+            "description": "SUBMITTED (by guest, not yet checked) | VERIFIED | REJECTED"
+          },
+          "senderNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "type": "string"
+          },
+          "trxId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "bKash/Nagad transaction id given by the guest"
+          },
+          "verifiedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -4858,15 +5651,165 @@
           }
         }
       },
+      "QueueItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "propertyId",
+          "propertyName",
+          "status",
+          "guestName",
+          "guestPhone",
+          "guestEmail",
+          "checkIn",
+          "checkOut",
+          "nights",
+          "guests",
+          "totalAmount",
+          "depositAmount",
+          "balanceAmount",
+          "createdAt",
+          "amountPaid",
+          "availability",
+          "clashes",
+          "calendarProblem"
+        ],
+        "properties": {
+          "amountPaid": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Verified money received so far"
+          },
+          "approvalExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "availability": {
+            "type": "string",
+            "description": "\"free\" or \"clash\", from Airbnb, manual blocks and other held bookings"
+          },
+          "balanceAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "calendarCheckedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Oldest \"last successful Airbnb check\" among this property's active calendars\n(null if it has none). Shows how fresh the availability above is."
+          },
+          "calendarProblem": {
+            "type": "boolean",
+            "description": "True when the property has a calendar that has never synced or whose last attempt failed"
+          },
+          "checkIn": {
+            "type": "string",
+            "format": "date"
+          },
+          "checkOut": {
+            "type": "string",
+            "format": "date"
+          },
+          "clashes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it clashes with"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "depositAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "guestEmail": {
+            "type": "string"
+          },
+          "guestName": {
+            "type": "string"
+          },
+          "guestPhone": {
+            "type": "string"
+          },
+          "guests": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nights": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "payment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubmittedPayment",
+                "description": "For PAYMENT_SUBMITTED: what the guest reported"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paymentExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "propertyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "propertyName": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "totalAmount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "QuoteDto": {
         "type": "object",
         "required": [
           "available",
-          "quote"
+          "quote",
+          "depositAmount",
+          "balanceAmount"
         ],
         "properties": {
           "available": {
             "type": "boolean"
+          },
+          "balanceAmount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Paid at check-in"
+          },
+          "depositAmount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Paid after the host approves (20% for stays of 7+ nights, otherwise the full total)"
           },
           "quote": {
             "$ref": "#/components/schemas/PriceQuote"
@@ -4994,6 +5937,10 @@
           "address": {
             "type": "string"
           },
+          "bkashNumber": {
+            "type": "string",
+            "description": "bKash number guests send money to (shown on the payment page)"
+          },
           "businessName": {
             "type": "string"
           },
@@ -5006,8 +5953,15 @@
           "instagramUrl": {
             "type": "string"
           },
+          "nagadNumber": {
+            "type": "string"
+          },
           "notificationEmail": {
             "type": "string"
+          },
+          "paymentInstructions": {
+            "type": "string",
+            "description": "Extra payment note for guests, e.g. \"Use Send Money and put your reference as the note\""
           },
           "phone": {
             "type": "string"
@@ -5035,6 +5989,44 @@
             "type": "string"
           },
           "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SubmittedPayment": {
+        "type": "object",
+        "required": [
+          "id",
+          "amount",
+          "method",
+          "createdAt"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "method": {
+            "type": "string"
+          },
+          "senderNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trxId": {
             "type": [
               "string",
               "null"

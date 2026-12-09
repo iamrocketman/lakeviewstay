@@ -299,7 +299,7 @@ async fn guest_booking_flow_over_http(pool: PgPool) {
         String::from_utf8_lossy(&r.body)
     );
     let created = r.json();
-    assert_eq!(created["status"], "PENDING");
+    assert_eq!(created["status"], "PENDING_APPROVAL");
     assert_eq!(created["totalAmount"], 3 * 5000 + 1000);
     let reference = created["reference"].as_str().unwrap().to_string();
 
@@ -314,7 +314,7 @@ async fn guest_booking_flow_over_http(pool: PgPool) {
     )
     .await;
     assert_eq!(r.status, StatusCode::OK);
-    assert_eq!(r.json()["status"], "PENDING");
+    assert_eq!(r.json()["status"], "PENDING_APPROVAL");
     assert!(
         !r.text().contains("Dhanmondi")
             && !r.text().contains("Karim")
@@ -724,8 +724,8 @@ async fn insert_confirmed(
     let n = (co - ci).num_days();
     sqlx::query_scalar(
         "INSERT INTO bookings (reference, property_id, check_in, check_out, nights, guests, guest_name, guest_email, guest_phone,
-                               nightly_rate, subtotal, cleaning_fee, total_amount, status, confirmed_at)
-         VALUES ($1,$2,$3,$4,$5,2,'Seeded Guest','seed@example.com','+8801700000000',5000,$6,1000,$7,'CONFIRMED',now()) RETURNING id",
+                               nightly_rate, subtotal, cleaning_fee, total_amount, deposit_amount, status, confirmed_at)
+         VALUES ($1,$2,$3,$4,$5,2,'Seeded Guest','seed@example.com','+8801700000000',5000,$6,1000,$7,$7,'CONFIRMED',now()) RETURNING id",
     )
     .bind(reference).bind(p).bind(ci).bind(co).bind(n as i32).bind(5000 * n).bind(5000 * n + 1000)
     .fetch_one(pool)

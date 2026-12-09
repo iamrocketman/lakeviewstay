@@ -40,11 +40,13 @@ pub async fn find_conflicts(
     check_out: NaiveDate,
     exclude_booking: Option<Uuid>,
 ) -> sqlx::Result<Vec<Conflict>> {
-    let rows: Vec<(String, Uuid, NaiveDate, NaiveDate, String)> = sqlx::query_as(
+    let rows: Vec<(String, Uuid, NaiveDate, NaiveDate, String)> = sqlx::query_as(concat!(
         r#"
         SELECT 'booking', id, check_in, check_out, 'Direct booking ' || reference
           FROM bookings
-         WHERE property_id = $1 AND status IN ('CONFIRMED','COMPLETED')
+         WHERE property_id = $1 AND status IN "#, crate::held_statuses!(), r#"
+           -- an approved guest whose time to pay has run out no longer holds the dates
+           AND NOT (status = 'AWAITING_PAYMENT' AND payment_expires_at < now())
            AND check_in < $3 AND check_out > $2
            AND ($4::uuid IS NULL OR id <> $4)
         UNION ALL
@@ -57,8 +59,8 @@ pub async fn find_conflicts(
           FROM blocked_dates
          WHERE property_id = $1 AND start_date < $3 AND end_date > $2
         ORDER BY 3
-        "#,
-    )
+        "#
+    ))
     .bind(property_id)
     .bind(check_in)
     .bind(check_out)

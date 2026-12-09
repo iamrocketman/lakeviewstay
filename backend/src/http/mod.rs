@@ -2,10 +2,12 @@
 
 pub mod account;
 pub mod admin_bookings;
+pub mod admin_flow;
 pub mod admin_misc;
 pub mod admin_properties;
 pub mod auth_routes;
 pub mod dto;
+pub mod pay;
 pub mod public;
 pub mod util;
 
@@ -30,7 +32,7 @@ use crate::state::AppState;
     info(title = "Lakeview Stay API", version = "1.0.0", description = "Booking, availability and Airbnb iCal synchronisation for Lakeview Stay. Dates are YYYY-MM-DD; ranges are half-open [start, end)."),
     paths(
         public::health, public::settings, public::list_properties, public::get_property, public::get_availability, public::get_quote,
-        public::amenities, public::reviews, public::request_booking, public::booking_terms, public::lookup_booking, public::ical_export, public::image,
+        public::amenities, public::reviews, public::request_booking, public::booking_terms, public::lookup_booking, public::ical_export, public::image, pay::get_pay, pay::submit_pay,
         auth_routes::login, auth_routes::logout, auth_routes::me, auth_routes::change_password,
         account::signup, account::verify, account::resend, account::login, account::logout, account::forgot, account::reset,
         account::me, account::update_me, account::change_password, account::bookings, account::booking_detail, account::cancel_booking,
@@ -43,6 +45,8 @@ use crate::state::AppState;
         admin_properties::delete_image, admin_properties::all_amenities, admin_properties::create_amenity, admin_properties::add_calendar,
         admin_properties::update_calendar, admin_properties::delete_calendar, admin_properties::sync_now, admin_properties::sync_everything,
         admin_properties::sync_logs,
+        admin_flow::counts, admin_flow::inbox, admin_flow::payments_to_verify, admin_flow::checkins, admin_flow::approve, admin_flow::reject,
+        admin_flow::verify_payment, admin_flow::reject_payment, admin_flow::balance_received,
     ),
     tags(
         (name = "public", description = "Guest-facing endpoints"),
@@ -80,6 +84,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/booking-terms", get(public::booking_terms))
         .route("/api/bookings/lookup", post(public::lookup_booking))
+        .route(
+            "/api/pay/{reference}",
+            get(pay::get_pay).post(pay::submit_pay),
+        )
         .route("/api/ical/{token}", get(public::ical_export))
         .route("/api/images/{id}", get(public::image))
         // The spec lists admin routes, so it is only served to signed-in administrators.
@@ -145,6 +153,30 @@ pub fn router(state: AppState) -> Router {
         .route("/api/admin/bookings/{id}/confirm", post(b::confirm))
         .route("/api/admin/bookings/{id}/cancel", post(b::cancel))
         .route("/api/admin/bookings/{id}/complete", post(b::complete))
+        .route(
+            "/api/admin/bookings/{id}/approve",
+            post(admin_flow::approve),
+        )
+        .route("/api/admin/bookings/{id}/reject", post(admin_flow::reject))
+        .route(
+            "/api/admin/bookings/{id}/verify-payment",
+            post(admin_flow::verify_payment),
+        )
+        .route(
+            "/api/admin/bookings/{id}/reject-payment",
+            post(admin_flow::reject_payment),
+        )
+        .route(
+            "/api/admin/bookings/{id}/balance-received",
+            post(admin_flow::balance_received),
+        )
+        .route("/api/admin/counts", get(admin_flow::counts))
+        .route("/api/admin/inbox", get(admin_flow::inbox))
+        .route(
+            "/api/admin/payments-to-verify",
+            get(admin_flow::payments_to_verify),
+        )
+        .route("/api/admin/checkins", get(admin_flow::checkins))
         .route("/api/admin/bookings/{id}/payments", post(b::add_payment))
         .route("/api/admin/calendar", get(b::calendar))
         .route("/api/admin/blocks", post(b::create_block))

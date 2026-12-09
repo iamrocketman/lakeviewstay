@@ -2,40 +2,29 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { AlertTriangle, Ban, Check, ChevronLeft, CircleCheckBig, Eye, IdCard, Mail, MessageCircle, Phone, Save } from "lucide-react";
+import { AlertTriangle, ChevronLeft, Eye, History, IdCard, Mail, MessageCircle, Phone, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorNote, FieldError, fmtDate, fmtDateTime, formatBDT, Loading, PageHeader, StatusBadge, useAction, useLoad } from "@/components/admin/kit";
+import { FlowActions } from "@/components/admin/FlowActions";
 import { api, type Schemas } from "@/lib/client";
 import { whatsappLink } from "@/lib/whatsapp";
 
 type Detail = Schemas["BookingDetail"];
-const KIND: Record<string, string> = { booking: "Confirmed booking", external: "Airbnb / external calendar", block: "Manual block" };
+const KIND: Record<string, string> = { booking: "Another booking (held or confirmed)", external: "Airbnb / external calendar", block: "Manual block" };
 
 export function BookingDetailView({ id }: { id: string }) {
   const { data, error, reload } = useLoad<Detail>(`/api/admin/bookings/${id}`);
   const act = useAction();
-  const [notify, setNotify] = useState(true);
-  const [reason, setReason] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
 
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!data) return <Loading />;
   const b = data.booking;
-  const holds = b.status === "CONFIRMED" || b.status === "COMPLETED";
-
-  async function transition(kind: "confirm" | "cancel" | "complete") {
-    if (kind === "cancel" && !confirm("Cancel this booking? The dates will become available again.")) return;
-    const body = kind === "complete" ? undefined : { notify, reason: kind === "cancel" ? reason || null : null };
-    const r = await act.run(kind, () => api(`/api/admin/bookings/${id}/${kind}`, { json: body ?? {} }));
-    if (r) {
-      setMsg(kind === "confirm" ? "Booking confirmed — the dates are now blocked on the website and in the Airbnb export." : kind === "cancel" ? "Booking cancelled." : "Marked as completed.");
-      reload();
-    } else reload();
-  }
+  const holds = ["AWAITING_PAYMENT", "PAYMENT_SUBMITTED", "CONFIRMED", "COMPLETED"].includes(b.status);
 
   async function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -81,17 +70,17 @@ export function BookingDetailView({ id }: { id: string }) {
       {msg && <p className="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900" role="status">{msg}</p>}
       <div className="mb-4"><ErrorNote>{act.error}</ErrorNote></div>
 
-      {b.status === "PENDING" && data.conflicts.length > 0 && (
+      {b.status === "PENDING_APPROVAL" && data.conflicts.length > 0 && (
         <div className="mb-6 rounded-xl border border-primary/40 bg-accent p-4 text-sm text-accent-foreground">
-          <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="size-4" /> These dates are no longer available — this request cannot be confirmed.</p>
+          <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="size-4" /> These dates are no longer available — this request cannot be approved.</p>
           <ul className="mt-2 list-disc pl-6">
             {data.conflicts.map((c) => <li key={c.id}>{KIND[c.kind] ?? c.kind}: {fmtDate(c.start)} – {fmtDate(c.end)}{c.label ? ` (${c.label})` : ""}</li>)}
           </ul>
         </div>
       )}
-      {b.status === "PENDING" && data.overlappingPending.length > 0 && (
+      {b.status === "PENDING_APPROVAL" && data.overlappingPending.length > 0 && (
         <p className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-          Other pending requests overlap these dates: {data.overlappingPending.join(", ")}. Confirming this one will make them unconfirmable.
+          Other requests overlap these dates: {data.overlappingPending.join(", ")}. Approving this one holds the dates, so those can no longer be approved.
         </p>
       )}
       {holds && data.conflicts.length > 0 && (
@@ -115,10 +104,17 @@ export function BookingDetailView({ id }: { id: string }) {
                 <div className="flex justify-between"><dt>{formatBDT(b.nightlyRate)} × {b.nights} nights</dt><dd>{formatBDT(b.subtotal)}</dd></div>
                 {b.cleaningFee > 0 && <div className="flex justify-between"><dt>Cleaning fee</dt><dd>{formatBDT(b.cleaningFee)}</dd></div>}
                 <div className="flex justify-between font-bold"><dt>Total</dt><dd>{formatBDT(b.totalAmount)}</dd></div>
-                <div className="flex justify-between text-muted-foreground"><dt>Paid</dt><dd>{formatBDT(data.amountPaid)}</dd></div>
+                {b.balanceAmount > 0 && (
+                  <>
+                    <div className="flex justify-between text-muted-foreground"><dt>Deposit (20%)</dt><dd>{formatBDT(b.depositAmount)}</dd></div>
+                    <div className="flex justify-between text-muted-foreground"><dt>Balance at check-in</dt><dd>{formatBDT(b.balanceAmount)}</dd></div>
+                  </>
+                )}
+                <div className="flex justify-between font-semibold"><dt>Verified paid</dt><dd>{formatBDT(data.amountPaid)}</dd></div>
+                {b.status === "AWAITING_PAYMENT" && b.paymentExpiresAt && <p className="pt-1 text-xs text-muted-foreground">Guest must pay by {fmtDateTime(b.paymentExpiresAt)}.</p>}
               </dl>
               {b.guestMessage && <p className="mt-4 rounded-lg bg-muted p-3 text-sm"><span className="font-semibold">Guest message:</span> {b.guestMessage}</p>}
-              {b.cancelReason && <p className="mt-4 text-sm text-muted-foreground">Cancellation reason: {b.cancelReason}</p>}
+              {b.cancelReason && <p className="mt-4 text-sm text-muted-foreground">{b.status === "REJECTED" ? "Rejection" : "Cancellation"} reason: {b.cancelReason}</p>}
             </CardContent>
           </Card>
 
@@ -147,12 +143,17 @@ export function BookingDetailView({ id }: { id: string }) {
           <Card>
             <CardHeader><CardTitle>Payments</CardTitle></CardHeader>
             <CardContent>
-              {data.payments.length === 0 ? <p className="text-sm text-muted-foreground">No payments recorded. Online payments are not enabled; record cash, bank or mobile payments here.</p> : (
+              {data.payments.length === 0 ? <p className="text-sm text-muted-foreground">No payments yet. Guest bKash/Nagad payments appear here after they submit them; record anything else below.</p> : (
                 <ul className="divide-y text-sm">
                   {data.payments.map((p) => (
                     <li key={p.id} className="flex justify-between py-2">
-                      <span>{fmtDateTime(p.paidAt ?? p.createdAt)} · {p.method.replace("_", " ").toLowerCase()}{p.notes ? ` · ${p.notes}` : ""}</span>
-                      <span className={p.amount < 0 ? "text-primary" : "font-semibold"}>{formatBDT(p.amount)}</span>
+                      <span className="min-w-0">
+                        {fmtDateTime(p.paidAt ?? p.createdAt)} · {p.kind.toLowerCase()} · {p.method.replace("_", " ").toLowerCase()}
+                        {p.trxId ? <> · TrxID <span className="font-mono">{p.trxId}</span></> : null}
+                        {p.senderNumber ? ` from ${p.senderNumber}` : ""}
+                        {p.notes ? ` · ${p.notes}` : ""} <StatusBadge s={p.review} />
+                      </span>
+                      <span className={p.amount < 0 || p.review === "REJECTED" ? "text-primary line-through" : "font-semibold"}>{formatBDT(p.amount)}</span>
                     </li>
                   ))}
                 </ul>
@@ -177,25 +178,9 @@ export function BookingDetailView({ id }: { id: string }) {
           <Card>
             <CardHeader><CardTitle>Actions</CardTitle></CardHeader>
             <CardContent className="space-y-3">
-              {(b.status === "PENDING" || b.status === "CONFIRMED") && (
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="size-4 accent-primary" /> Email the guest</label>
-              )}
-              {b.status === "PENDING" && (
-                <Button className="w-full" onClick={() => transition("confirm")} disabled={!!act.busy}>
-                  <Check /> {act.busy === "confirm" ? "Checking calendars…" : "Confirm booking"}
-                </Button>
-              )}
-              {b.status === "CONFIRMED" && (
-                <Button className="w-full" variant="secondary" onClick={() => transition("complete")} disabled={!!act.busy}><CircleCheckBig /> Mark completed</Button>
-              )}
-              {(b.status === "PENDING" || b.status === "CONFIRMED") && (
-                <>
-                  <Input placeholder="Cancellation reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
-                  <Button className="w-full" variant="outline" onClick={() => transition("cancel")} disabled={!!act.busy}><Ban /> {b.status === "PENDING" ? "Decline request" : "Cancel booking"}</Button>
-                </>
-              )}
-              {(b.status === "CANCELLED" || b.status === "COMPLETED") && <p className="text-sm text-muted-foreground">No further actions.</p>}
-              <p className="text-xs text-muted-foreground">Confirming re-checks all calendars (including a fresh Airbnb import) inside a locked transaction, so a double booking cannot be created.</p>
+              <FlowActions b={{ ...b, amountPaid: data.amountPaid }} onChanged={reload} full />
+              {["REJECTED", "CANCELLED", "COMPLETED"].includes(b.status) && <p className="text-sm text-muted-foreground">No further actions.</p>}
+              <p className="text-xs text-muted-foreground">Approving re-checks all calendars (including a fresh Airbnb import) inside a locked transaction, so a double booking cannot be created.</p>
             </CardContent>
           </Card>
           <Card>
@@ -214,6 +199,21 @@ export function BookingDetailView({ id }: { id: string }) {
               {b.cancelledAt && <p>Cancelled: {fmtDateTime(b.cancelledAt)}</p>}
               <p>Updated: {fmtDateTime(b.updatedAt)}</p>
               <Link className="mt-2 block text-primary underline" href={`/admin/calendar?propertyId=${b.propertyId}&month=${b.checkIn.slice(0, 7)}`}>View on calendar</Link>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle className="flex items-center gap-2"><History className="size-5" /> History</CardTitle></CardHeader>
+            <CardContent>
+              {data.auditLog.length === 0 ? <p className="text-sm text-muted-foreground">Nothing recorded yet.</p> : (
+                <ol className="space-y-2 text-sm">
+                  {data.auditLog.map((a, i) => (
+                    <li key={i} className="border-l-2 pl-3">
+                      <p className="font-medium">{a.action.replace(/^[a-z]+\./, "").replace(/_/g, " ")}</p>
+                      <p className="text-xs text-muted-foreground">{fmtDateTime(a.createdAt)} · {a.actor ?? "guest / system"}</p>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </CardContent>
           </Card>
         </div>

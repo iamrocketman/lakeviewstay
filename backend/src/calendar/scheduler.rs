@@ -58,6 +58,13 @@ pub async fn run_once(pool: &PgPool, source: &dyn FeedSource) -> sqlx::Result<()
     let _ = sqlx::query("DELETE FROM sessions WHERE expires_at < now()")
         .execute(pool)
         .await;
+    if let Ok(mut conn) = pool.acquire().await {
+        match crate::booking::flow::expire_stale_holds(&mut conn, None).await {
+            Ok(v) if !v.is_empty() => tracing::info!(released = v.len(), "released unpaid holds"),
+            Err(e) => tracing::warn!(error = %e, "releasing unpaid holds failed"),
+            _ => {}
+        }
+    }
     match crate::booking::details::purge_old_id_photos(pool).await {
         Ok(n) if n > 0 => tracing::info!(purged = n, "deleted old guest ID photos"),
         Err(e) => tracing::warn!(error = %e, "ID photo purge failed"),

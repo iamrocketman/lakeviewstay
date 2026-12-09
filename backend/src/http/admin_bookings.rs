@@ -84,7 +84,7 @@ pub async fn list(
     let status = q
         .status
         .as_deref()
-        .filter(|s| ["PENDING", "CONFIRMED", "CANCELLED", "COMPLETED"].contains(s));
+        .filter(|s| crate::booking::flow::ALL_STATUSES.contains(s));
     let when = q.when.as_deref().unwrap_or("all");
     let today = crate::dates::today_in(crate::dates::DEFAULT_TZ, Utc::now());
     let items: Vec<BookingListItem> = sqlx::query_as(
@@ -95,7 +95,8 @@ pub async fn list(
             AND ($2::text IS NULL OR b.status = $2)
             AND ($3::uuid IS NULL OR b.property_id = $3)
             AND ($4 = 'all' OR ($4 = 'upcoming' AND b.check_out >= $5) OR ($4 = 'past' AND b.check_out < $5))
-          ORDER BY CASE WHEN b.status = 'PENDING' THEN 0 ELSE 1 END, b.check_in DESC, b.created_at DESC
+          ORDER BY CASE b.status WHEN 'PENDING_APPROVAL' THEN 0 WHEN 'PAYMENT_SUBMITTED' THEN 1 WHEN 'AWAITING_PAYMENT' THEN 2 ELSE 3 END,
+                   b.check_in DESC, b.created_at DESC
           LIMIT $6 OFFSET $7",
     )
     .bind(&search)
@@ -142,6 +143,31 @@ pub struct PaymentDto {
     pub paid_at: Option<DateTime<Utc>>,
     pub notes: Option<String>,
     pub created_at: DateTime<Utc>,
+    /// DEPOSIT | BALANCE | OTHER
+    pub kind: String,
+    /// bKash/Nagad transaction id given by the guest
+    pub trx_id: Option<String>,
+    pub sender_number: Option<String>,
+    /// SUBMITTED (by guest, not yet checked) | VERIFIED | REJECTED
+    pub review: String,
+    pub verified_at: Option<DateTime<Utc>>,
+}
+
+#[macro_export]
+macro_rules! payment_cols {
+    () => {
+        "id, amount, currency, method, status, provider, provider_ref, paid_at, notes, created_at, kind, trx_id, sender_number, review, verified_at"
+    };
+}
+
+#[derive(Serialize, FromRow, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BookingAuditEntry {
+    pub action: String,
+    /// Who did it: an admin's email, or empty for the guest / the system
+    pub actor: Option<String>,
+    pub details: Option<serde_json::Value>,
+    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -158,6 +184,8 @@ pub struct BookingDetail {
     pub overlapping_pending: Vec<String>,
     /// What the guest gave with a website request (absent for manual bookings and older requests)
     pub guest_details: Option<GuestDetailsDto>,
+    /// Every recorded change to this booking, newest first
+    pub audit_log: Vec<BookingAuditEntry>,
 }
 
 #[derive(Serialize, FromRow, ToSchema)]
@@ -198,19 +226,30 @@ pub async fn detail(
             .bind(b.property_id)
             .fetch_one(&s.pool)
             .await?;
-    let payments: Vec<PaymentDto> = sqlx::query_as(
-        "SELECT id, amount, currency, method, status, provider, provider_ref, paid_at, notes, created_at FROM payments WHERE booking_id = $1 ORDER BY created_at",
-    )
+    let payments: Vec<PaymentDto> = sqlx::query_as(concat!(
+        "SELECT ",
+        crate::payment_cols!(),
+        " FROM payments WHERE booking_id = $1 ORDER BY created_at"
+    ))
     .bind(id)
     .fetch_all(&s.pool)
     .await?;
+    // Only money the host has verified counts as received.
     let amount_paid = payments
         .iter()
-        .filter(|p| p.status != "UNPAID")
+        .filter(|p| p.review == "VERIFIED")
         .map(|p| p.amount)
         .sum();
+    let audit_log: Vec<BookingAuditEntry> = sqlx::query_as(
+        "SELECT a.action, u.email AS actor, a.details, a.created_at
+           FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
+          WHERE a.entity_type = 'Booking' AND a.entity_id = $1 ORDER BY a.created_at DESC LIMIT 100",
+    )
+    .bind(id.to_string())
+    .fetch_all(&s.pool)
+    .await?;
     let mut conn = s.pool.acquire().await?;
-    let conflicts = if b.status == "CANCELLED" {
+    let conflicts = if ["CANCELLED", "REJECTED", "COMPLETED"].contains(&b.status.as_str()) {
         vec![]
     } else {
         crate::booking::availability::find_conflicts(
@@ -223,7 +262,7 @@ pub async fn detail(
         .await?
     };
     let overlapping_pending: Vec<String> = sqlx::query_scalar(
-        "SELECT reference FROM bookings WHERE property_id = $1 AND id <> $2 AND status = 'PENDING' AND check_in < $4 AND check_out > $3",
+        "SELECT reference FROM bookings WHERE property_id = $1 AND id <> $2 AND status = 'PENDING_APPROVAL' AND check_in < $4 AND check_out > $3",
     )
     .bind(b.property_id)
     .bind(b.id)
@@ -248,6 +287,7 @@ pub async fn detail(
         conflicts,
         overlapping_pending,
         guest_details,
+        audit_log,
     }))
 }
 
@@ -382,11 +422,11 @@ pub async fn confirm(
         )
         .await;
     }
-    let b = service::confirm_booking(&s.pool, id).await?;
+    let b = crate::booking::flow::confirm_without_payment(&s.pool, id).await?;
     audit(
         &s.pool,
         Some(u.id),
-        "booking.confirmed",
+        "booking.confirmed_without_payment",
         "Booking",
         Some(id.to_string()),
         None,
@@ -411,7 +451,7 @@ pub async fn cancel(
     let reason = f
         .reason
         .map(|r| util::clean(&r).chars().take(500).collect());
-    let b = service::cancel_booking(&s.pool, id, reason).await?;
+    let b = crate::booking::flow::cancel(&s.pool, id, reason).await?;
     audit(
         &s.pool,
         Some(u.id),
@@ -557,36 +597,22 @@ pub async fn add_payment(
     let notes = util::opt_text(&mut e, "notes", &p.notes, 1000);
     e.finish()?;
     let mut tx = s.pool.begin().await?;
-    let pay: PaymentDto = sqlx::query_as(
-        "INSERT INTO payments (booking_id, amount, method, status, paid_at, notes) VALUES ($1, $2, $3, $4, COALESCE($5, now()), $6)
-         RETURNING id, amount, currency, method, status, provider, provider_ref, paid_at, notes, created_at",
-    )
+    let pay: PaymentDto = sqlx::query_as(concat!(
+        "INSERT INTO payments (booking_id, amount, method, status, paid_at, notes, kind, review, verified_at, verified_by)
+         VALUES ($1, $2, $3, $4, COALESCE($5, now()), $6, 'OTHER', 'VERIFIED', now(), $7) RETURNING ",
+        crate::payment_cols!()
+    ))
     .bind(id)
     .bind(p.amount)
     .bind(&p.method)
     .bind(if p.amount < 0 { "REFUNDED" } else { "PAID" })
     .bind(p.paid_at)
     .bind(notes)
+    .bind(u.id)
     .fetch_one(&mut *tx)
     .await?;
-    let paid: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(sum(amount), 0)::bigint FROM payments WHERE booking_id = $1",
-    )
-    .bind(id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let status = if paid <= 0 {
-        if p.amount < 0 { "REFUNDED" } else { "UNPAID" }
-    } else if paid >= b.total_amount {
-        "PAID"
-    } else {
-        "PARTIALLY_PAID"
-    };
-    sqlx::query("UPDATE bookings SET payment_status = $2 WHERE id = $1")
-        .bind(id)
-        .bind(status)
-        .execute(&mut *tx)
-        .await?;
+    let _ = &b;
+    crate::booking::flow::recompute_payment_status(&mut tx, id).await?;
     tx.commit().await?;
     audit(
         &s.pool,
@@ -638,9 +664,10 @@ pub async fn calendar(
     }
     Ok(Json(
         sqlx::query_as(
-            "SELECT CASE WHEN status = 'PENDING' THEN 'pending' ELSE 'direct' END AS kind, id, check_in AS start, check_out AS \"end\",
+            "SELECT CASE WHEN status = 'PENDING_APPROVAL' THEN 'pending' ELSE 'direct' END AS kind, id, check_in AS start, check_out AS \"end\",
                     guest_name || ' (' || guests || ')' AS label, reference
-               FROM bookings WHERE property_id = $1 AND status IN ('PENDING','CONFIRMED','COMPLETED') AND check_in < $3 AND check_out > $2
+               FROM bookings WHERE property_id = $1 AND status IN ('PENDING_APPROVAL','AWAITING_PAYMENT','PAYMENT_SUBMITTED','CONFIRMED','COMPLETED')
+                AND NOT (status = 'AWAITING_PAYMENT' AND payment_expires_at < now()) AND check_in < $3 AND check_out > $2
              UNION ALL
              SELECT 'external', e.id, e.start_date, e.end_date, c.name || ': ' || COALESCE(NULLIF(e.summary, ''), 'Blocked'), NULL
                FROM external_calendar_events e JOIN external_calendars c ON c.id = e.calendar_id

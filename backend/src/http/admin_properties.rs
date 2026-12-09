@@ -121,7 +121,7 @@ pub async fn list(
                     (SELECT count(*) FROM external_calendars c WHERE c.property_id = p.id AND c.is_active) AS calendar_count,
                     (SELECT count(*) FROM external_calendars c WHERE c.property_id = p.id AND c.is_active AND c.last_error IS NOT NULL) AS calendars_with_errors,
                     (SELECT min(c.last_success_at) FROM external_calendars c WHERE c.property_id = p.id AND c.is_active) AS last_calendar_success,
-                    (SELECT count(*) FROM bookings b WHERE b.property_id = p.id AND b.status IN ('PENDING','CONFIRMED') AND b.check_out >= CURRENT_DATE) AS upcoming_bookings
+                    (SELECT count(*) FROM bookings b WHERE b.property_id = p.id AND b.status IN ('PENDING_APPROVAL','AWAITING_PAYMENT','PAYMENT_SUBMITTED','CONFIRMED') AND b.check_out >= CURRENT_DATE) AS upcoming_bookings
                FROM properties p ORDER BY p.sort_order, p.created_at",
         )
         .fetch_all(&s.pool)

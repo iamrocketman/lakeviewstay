@@ -94,6 +94,7 @@ async fn main() -> anyhow::Result<()> {
                 feeds: feeds.clone(),
                 mailer: Arc::new(Mailer::new(&cfg)),
             };
+            lakeviewstay_api::notify::spawn_expiry_notices(pool.clone(), state.mailer.clone());
             if std::env::var("DISABLE_SCHEDULER")
                 .map(|v| v != "1")
                 .unwrap_or(true)
