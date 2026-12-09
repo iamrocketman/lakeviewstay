@@ -101,7 +101,7 @@ export default async function PropertyPage({ params, searchParams }: PageProps<"
             <section aria-labelledby="about-h">
               <h2 id="about-h" className="text-2xl font-bold">About this apartment</h2>
               {p.summary && <p className="mt-3 text-lg text-charcoal/80">{p.summary}</p>}
-              {p.description && <RichDescription text={p.description} />}
+              {p.description && <RichDescription text={p.description} summary={p.summary} />}
             </section>
           )}
 
