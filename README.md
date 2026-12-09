@@ -232,6 +232,8 @@ After changing API types, run `cargo run -- openapi > ../frontend/openapi.json` 
 
 **Fly.io, from the dashboard ("Launch from GitHub"):** the repository root has a `Dockerfile` and `fly.toml` (app `lakeviewstay`, region `sin`) that build the API from `backend/`, so the launcher finds them. Keep region **Singapore (sin)**, add the secrets below in the launch form, and deploy. The website itself goes to Vercel (step 3).
 
+**Website on Fly.io (instead of Vercel):** `frontend/Dockerfile` and `frontend/fly.toml` (app `lakeviewstay-web`, region `sin`) build a standalone Next.js server. In the Fly dashboard, launch from GitHub with **working directory `frontend`**, or run `cd frontend && fly launch --copy-config --no-deploy && fly deploy`. The API address and site URL are build arguments in `frontend/fly.toml`; change them there if your app names or domain differ. Until your domain points at the website, add `ALLOWED_ORIGINS=https://lakeviewstay-web.fly.dev` to the API's secrets so logins from that address are accepted.
+
 **Fly.io, from the command line** (`backend/fly.toml`; region `sin`; one machine always on so the scheduler runs):
 
 ```bash

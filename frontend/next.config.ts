@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
   // Booking/availability pages must always render fresh per request; we use the
   // classic dynamic rendering model (connection()) rather than Cache Components.
   cacheComponents: false,
+  // Docker/Fly builds set NEXT_OUTPUT=standalone (frontend/Dockerfile); Vercel and dev don't.
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   poweredByHeader: false,
   images: {
     formats: ["image/avif", "image/webp"],
