@@ -923,7 +923,7 @@ async fn every_admin_endpoint_works_and_dashboard_numbers_are_right(pool: PgPool
     );
     let body = json!({"name": "New Flat", "slug": "new-flat", "status": "INACTIVE", "isPlaceholder": false, "isFeatured": false, "summary": "", "description": "",
         "addressLine": "Private", "approxLocation": "Uttara", "area": "Uttara", "city": "Dhaka", "latitude": 23.87, "longitude": 90.39, "bedrooms": 1, "beds": 1,
-        "bathrooms": 1, "maxGuests": 2, "nightlyPrice": 3000, "cleaningFee": 0, "minNights": 1, "maxNights": 30, "checkInTime": "14:00", "checkOutTime": "11:00",
+        "bathrooms": 1, "maxGuests": 2, "sizeSqft": 1200, "nightlyPrice": 3000, "cleaningFee": 0, "minNights": 1, "maxNights": 30, "checkInTime": "13:00", "checkOutTime": "11:00",
         "houseRules": ["No smoking", " "], "sortOrder": 5, "amenityIds": [am["id"]]});
     let np = send(
         Method::POST,
@@ -933,6 +933,17 @@ async fn every_admin_endpoint_works_and_dashboard_numbers_are_right(pool: PgPool
     )
     .await;
     assert_eq!(np["houseRules"], json!(["No smoking"]));
+    assert_eq!(np["sizeSqft"], 1200);
+    let mut bad = body.clone();
+    bad["slug"] = json!("bad-size");
+    bad["sizeSqft"] = json!(5);
+    send(
+        Method::POST,
+        "/api/admin/properties".into(),
+        bad,
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
     assert_eq!(np["amenities"][0]["name"], "Prayer mat");
     let np_id = np["id"].as_str().unwrap().to_string();
     send(

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bath, BedDouble, MapPin, Users } from "lucide-react";
+import { Bath, BedDouble, MapPin, Ruler, Users } from "lucide-react";
 import type { PublicProperty } from "@/lib/api";
 import { formatBDT } from "@/lib/pricing";
 import { AmenityIcon } from "../icons";
@@ -49,6 +49,7 @@ export function PropertyCard({
           <li className="flex items-center gap-1.5"><BedDouble className="size-4 text-slate" aria-hidden />{p.bedrooms} bedroom{p.bedrooms === 1 ? "" : "s"}</li>
           <li className="flex items-center gap-1.5"><Bath className="size-4 text-slate" aria-hidden />{p.bathrooms} bath{p.bathrooms === 1 ? "" : "s"}</li>
           <li className="flex items-center gap-1.5"><Users className="size-4 text-slate" aria-hidden />Up to {p.maxGuests}</li>
+          {p.sizeSqft ? <li className="flex items-center gap-1.5"><Ruler className="size-4 text-slate" aria-hidden />{p.sizeSqft.toLocaleString("en-US")} sq ft</li> : null}
         </ul>
         {p.amenities.length > 0 && (
           <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Amenities">

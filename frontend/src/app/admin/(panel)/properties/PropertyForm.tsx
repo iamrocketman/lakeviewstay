@@ -45,7 +45,7 @@ export function PropertyForm({ initial, amenityIds, onSaved }: { initial?: Row; 
     const body = {
       name: s("name"), slug: s("slug"), status: s("status"), isPlaceholder: f.get("isPlaceholder") === "on", isFeatured: f.get("isFeatured") === "on",
       summary: s("summary"), description: s("description"), addressLine: s("addressLine"), approxLocation: s("approxLocation"), area: s("area"), city: s("city"),
-      latitude: opt("latitude"), longitude: opt("longitude"), bedrooms: n("bedrooms"), beds: n("beds"), bathrooms: n("bathrooms"), maxGuests: n("maxGuests"),
+      latitude: opt("latitude"), longitude: opt("longitude"), bedrooms: n("bedrooms"), beds: n("beds"), bathrooms: n("bathrooms"), maxGuests: n("maxGuests"), sizeSqft: opt("sizeSqft"),
       nightlyPrice: n("nightlyPrice"), cleaningFee: n("cleaningFee"), minNights: n("minNights"), maxNights: n("maxNights"),
       checkInTime: s("checkInTime"), checkOutTime: s("checkOutTime"), houseRules: s("houseRules").split("\n").map((r) => r.trim()).filter(Boolean),
       sortOrder: n("sortOrder"), amenityIds: f.getAll("amenity").map(String),
@@ -103,6 +103,7 @@ export function PropertyForm({ initial, amenityIds, onSaved }: { initial?: Row; 
           <F label="Beds" name="beds" e={e}><Input id="f-beds" name="beds" type="number" min={0} defaultValue={p.beds} /></F>
           <F label="Bathrooms" name="bathrooms" e={e}><Input id="f-bathrooms" name="bathrooms" type="number" min={0} defaultValue={p.bathrooms} /></F>
           <F label="Max guests" name="maxGuests" e={e}><Input id="f-maxGuests" name="maxGuests" type="number" min={1} defaultValue={p.maxGuests} /></F>
+          <F label="Size (sq ft)" name="sizeSqft" e={e} hint="Optional"><Input id="f-sizeSqft" name="sizeSqft" type="number" min={50} placeholder="e.g. 1200" defaultValue={p.sizeSqft ?? ""} /></F>
           <F label="Nightly price (BDT)" name="nightlyPrice" e={e} hint="0 = not bookable online"><Input id="f-nightlyPrice" name="nightlyPrice" type="number" min={0} defaultValue={p.nightlyPrice} /></F>
           <F label="Cleaning fee (BDT)" name="cleaningFee" e={e}><Input id="f-cleaningFee" name="cleaningFee" type="number" min={0} defaultValue={p.cleaningFee} /></F>
           <F label="Minimum nights" name="minNights" e={e}><Input id="f-minNights" name="minNights" type="number" min={1} defaultValue={p.minNights} /></F>

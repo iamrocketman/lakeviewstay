@@ -4474,6 +4474,14 @@
             "type": "integer",
             "format": "int64"
           },
+          "sizeSqft": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Floor area in square feet (optional)"
+          },
           "slug": {
             "type": "string"
           },
@@ -4638,6 +4646,14 @@
             "type": "integer",
             "format": "int64"
           },
+          "sizeSqft": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Floor area in square feet"
+          },
           "slug": {
             "type": "string"
           },
@@ -4790,6 +4806,14 @@
           "nightlyPrice": {
             "type": "integer",
             "format": "int64"
+          },
+          "sizeSqft": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Floor area in square feet"
           },
           "slug": {
             "type": "string"

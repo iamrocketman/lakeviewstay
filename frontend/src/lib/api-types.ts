@@ -1585,6 +1585,11 @@ export interface components {
             name: string;
             /** Format: int64 */
             nightlyPrice: number;
+            /**
+             * Format: int32
+             * @description Floor area in square feet (optional)
+             */
+            sizeSqft?: number | null;
             slug: string;
             /** Format: int32 */
             sortOrder: number;
@@ -1631,6 +1636,11 @@ export interface components {
             name: string;
             /** Format: int64 */
             nightlyPrice: number;
+            /**
+             * Format: int32
+             * @description Floor area in square feet
+             */
+            sizeSqft?: number | null;
             slug: string;
             /** Format: int32 */
             sortOrder: number;
@@ -1677,6 +1687,11 @@ export interface components {
             name: string;
             /** Format: int64 */
             nightlyPrice: number;
+            /**
+             * Format: int32
+             * @description Floor area in square feet
+             */
+            sizeSqft?: number | null;
             slug: string;
             summary: string;
         };

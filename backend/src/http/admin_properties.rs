@@ -158,6 +158,9 @@ pub struct PropertyBody {
     pub beds: i32,
     pub bathrooms: i32,
     pub max_guests: i32,
+    /// Floor area in square feet (optional)
+    #[serde(default)]
+    pub size_sqft: Option<i32>,
     pub nightly_price: i64,
     pub cleaning_fee: i64,
     pub min_nights: i32,
@@ -220,6 +223,12 @@ fn validate(b: &PropertyBody) -> AppResult<CleanProperty> {
     ] {
         util::int_range(&mut e, f, v as i64, lo, hi);
     }
+    if b.size_sqft.is_some_and(|v| !(50..=100_000).contains(&v)) {
+        e.add(
+            "sizeSqft",
+            "Enter the size in square feet (50–100,000), or leave it empty",
+        );
+    }
     if b.max_nights < b.min_nights {
         e.add("maxNights", "Maximum stay must be ≥ minimum stay");
     }
@@ -281,13 +290,13 @@ pub async fn create(
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO properties (name, slug, status, is_placeholder, is_featured, summary, description, address_line, approx_location, area, city,
              latitude, longitude, bedrooms, beds, bathrooms, max_guests, nightly_price, cleaning_fee, min_nights, max_nights, check_in_time, check_out_time,
-             house_rules, sort_order, ical_export_token)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING id",
+             house_rules, sort_order, ical_export_token, size_sqft)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27) RETURNING id",
     )
     .bind(&c.name).bind(&c.slug).bind(&b.status).bind(b.is_placeholder).bind(b.is_featured).bind(&c.summary).bind(&c.description)
     .bind(&c.address_line).bind(&c.approx_location).bind(&c.area).bind(&c.city).bind(b.latitude).bind(b.longitude)
     .bind(b.bedrooms).bind(b.beds).bind(b.bathrooms).bind(b.max_guests).bind(b.nightly_price).bind(b.cleaning_fee)
-    .bind(b.min_nights).bind(b.max_nights).bind(&b.check_in_time).bind(&b.check_out_time).bind(&c.rules).bind(b.sort_order).bind(new_token())
+    .bind(b.min_nights).bind(b.max_nights).bind(&b.check_in_time).bind(&b.check_out_time).bind(&c.rules).bind(b.sort_order).bind(new_token()).bind(b.size_sqft)
     .fetch_one(&mut *tx)
     .await
     .map_err(slug_conflict)?;
@@ -337,13 +346,13 @@ pub async fn update(
     let r = sqlx::query(
         "UPDATE properties SET name=$2, slug=$3, status=$4, is_placeholder=$5, is_featured=$6, summary=$7, description=$8, address_line=$9, approx_location=$10,
              area=$11, city=$12, latitude=$13, longitude=$14, bedrooms=$15, beds=$16, bathrooms=$17, max_guests=$18, nightly_price=$19, cleaning_fee=$20,
-             min_nights=$21, max_nights=$22, check_in_time=$23, check_out_time=$24, house_rules=$25, sort_order=$26
+             min_nights=$21, max_nights=$22, check_in_time=$23, check_out_time=$24, house_rules=$25, sort_order=$26, size_sqft=$27
          WHERE id = $1",
     )
     .bind(id).bind(&c.name).bind(&c.slug).bind(&b.status).bind(b.is_placeholder).bind(b.is_featured).bind(&c.summary).bind(&c.description)
     .bind(&c.address_line).bind(&c.approx_location).bind(&c.area).bind(&c.city).bind(b.latitude).bind(b.longitude)
     .bind(b.bedrooms).bind(b.beds).bind(b.bathrooms).bind(b.max_guests).bind(b.nightly_price).bind(b.cleaning_fee)
-    .bind(b.min_nights).bind(b.max_nights).bind(&b.check_in_time).bind(&b.check_out_time).bind(&c.rules).bind(b.sort_order)
+    .bind(b.min_nights).bind(b.max_nights).bind(&b.check_in_time).bind(&b.check_out_time).bind(&c.rules).bind(b.sort_order).bind(b.size_sqft)
     .execute(&mut *tx)
     .await
     .map_err(slug_conflict)?;

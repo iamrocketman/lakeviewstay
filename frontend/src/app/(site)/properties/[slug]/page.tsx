@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Bath, BedDouble, ChevronLeft, Clock, DoorOpen, Info, MapPin, Star, Users } from "lucide-react";
+import { Bath, BedDouble, ChevronLeft, Clock, DoorOpen, Info, MapPin, Ruler, Star, Users } from "lucide-react";
 import { AmenityIcon } from "@/components/icons";
 import { BookingWidget } from "@/components/site/BookingWidget";
 import { Gallery } from "@/components/site/Gallery";
@@ -59,6 +59,7 @@ export default async function PropertyPage({ params, searchParams }: PageProps<"
     numberOfBedrooms: p.bedrooms,
     numberOfBathroomsTotal: p.bathrooms,
     occupancy: { "@type": "QuantitativeValue", maxValue: p.maxGuests },
+    ...(p.sizeSqft ? { floorSize: { "@type": "QuantitativeValue", value: p.sizeSqft, unitCode: "FTK" } } : {}),
     amenityFeature: p.amenities.map((a) => ({ "@type": "LocationFeatureSpecification", name: a.name, value: true })),
     address: { "@type": "PostalAddress", addressLocality: p.area || "Uttara", addressRegion: p.city || "Dhaka", addressCountry: "BD" },
     ...(p.latitude != null && p.longitude != null ? { geo: { "@type": "GeoCoordinates", latitude: p.latitude, longitude: p.longitude } } : {}),
@@ -94,6 +95,7 @@ export default async function PropertyPage({ params, searchParams }: PageProps<"
             <li className="badge bg-white px-4 py-2 text-charcoal shadow-card"><Users className="size-4 text-brand" aria-hidden /> Up to {p.maxGuests} guests</li>
             <li className="badge bg-white px-4 py-2 text-charcoal shadow-card"><BedDouble className="size-4 text-brand" aria-hidden /> {p.bedrooms} bedroom{p.bedrooms === 1 ? "" : "s"} · {p.beds} bed{p.beds === 1 ? "" : "s"}</li>
             <li className="badge bg-white px-4 py-2 text-charcoal shadow-card"><Bath className="size-4 text-brand" aria-hidden /> {p.bathrooms} bathroom{p.bathrooms === 1 ? "" : "s"}</li>
+            {p.sizeSqft ? <li className="badge bg-white px-4 py-2 text-charcoal shadow-card"><Ruler className="size-4 text-brand" aria-hidden /> {p.sizeSqft.toLocaleString("en-US")} sq ft</li> : null}
             <li className="badge bg-white px-4 py-2 text-charcoal shadow-card"><Clock className="size-4 text-brand" aria-hidden /> Min. {p.minNights} night{p.minNights === 1 ? "" : "s"}</li>
           </ul>
 

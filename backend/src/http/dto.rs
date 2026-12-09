@@ -54,6 +54,8 @@ pub struct PropertyRow {
     pub beds: i32,
     pub bathrooms: i32,
     pub max_guests: i32,
+    /// Floor area in square feet
+    pub size_sqft: Option<i32>,
     pub nightly_price: i64,
     pub cleaning_fee: i64,
     pub currency: String,
@@ -70,7 +72,7 @@ pub struct PropertyRow {
 #[macro_export]
 macro_rules! property_cols {
     () => {
-        "id, slug, name, is_placeholder, status, summary, description, address_line, area, city, country, approx_location, latitude, longitude, bedrooms, beds, bathrooms, max_guests, nightly_price, cleaning_fee, currency, min_nights, max_nights, check_in_time, check_out_time, timezone, house_rules, sort_order, is_featured"
+        "id, slug, name, is_placeholder, status, summary, description, address_line, area, city, country, approx_location, latitude, longitude, bedrooms, beds, bathrooms, max_guests, size_sqft, nightly_price, cleaning_fee, currency, min_nights, max_nights, check_in_time, check_out_time, timezone, house_rules, sort_order, is_featured"
     };
 }
 
@@ -93,6 +95,8 @@ pub struct PublicProperty {
     pub beds: i32,
     pub bathrooms: i32,
     pub max_guests: i32,
+    /// Floor area in square feet
+    pub size_sqft: Option<i32>,
     pub nightly_price: i64,
     pub cleaning_fee: i64,
     pub currency: String,
@@ -127,6 +131,7 @@ impl PublicProperty {
             beds: p.beds,
             bathrooms: p.bathrooms,
             max_guests: p.max_guests,
+            size_sqft: p.size_sqft,
             nightly_price: p.nightly_price,
             cleaning_fee: p.cleaning_fee,
             currency: p.currency,
