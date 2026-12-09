@@ -69,7 +69,9 @@ export default async function PropertiesPage({ searchParams }: PageProps<"/prope
         </p>
       </header>
 
-      <div className="mt-8">
+      <div className="relative mt-8">
+        <div className="pointer-events-none absolute -left-4 -top-6 h-28 w-72 rounded-full bg-brand/20 blur-3xl" aria-hidden />
+        <div className="pointer-events-none absolute -bottom-6 right-24 h-28 w-80 rounded-full bg-amber-300/35 blur-3xl" aria-hidden />
         <SearchBar compact initial={{ checkIn: validDates ? checkIn : undefined, checkOut: validDates ? checkOut : undefined, guests }} />
       </div>
 

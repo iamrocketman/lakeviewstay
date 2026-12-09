@@ -54,8 +54,14 @@ export default async function HomePage() {
             <p className="mt-5 max-w-xl text-lg leading-relaxed text-charcoal/70">
               Stay Comfortably. Feel at Home. Comfortable, fully furnished apartments in Uttara — book directly with the owner.
             </p>
-            <div className="mt-8 max-w-2xl">
-              <SearchBar />
+            <div className="relative mt-8 max-w-2xl">
+              {/* soft colour behind the frosted search bar */}
+              <div className="pointer-events-none absolute -left-6 -top-8 size-44 rounded-full bg-brand/25 blur-3xl" aria-hidden />
+              <div className="pointer-events-none absolute right-10 -bottom-10 size-48 rounded-full bg-amber-300/40 blur-3xl" aria-hidden />
+              <div className="pointer-events-none absolute left-1/3 top-2 h-20 w-56 rounded-full bg-rose-300/30 blur-2xl" aria-hidden />
+              <div className="relative">
+                <SearchBar />
+              </div>
             </div>
             <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-charcoal/70">
               <span className="flex items-center gap-1.5"><BadgeCheck className="size-4 text-brand" aria-hidden /> Request now, pay after confirmation</span>

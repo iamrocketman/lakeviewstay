@@ -70,7 +70,7 @@ export function SearchBar({
   const show = (d: ISODate | null) =>
     d ? formatDate(d, { day: "numeric", month: "short" }) : "Add date";
   const cell =
-    "flex min-w-0 items-center gap-3 rounded-2xl px-4 py-2.5 md:px-3 text-left transition-colors hover:bg-ivory md:rounded-full";
+    "flex min-w-0 items-center gap-3 rounded-2xl px-4 py-2.5 md:px-3 text-left transition-colors hover:bg-white/60 md:rounded-full";
   const label =
     "block text-[11px] font-bold uppercase tracking-wider text-slate";
 
@@ -80,7 +80,7 @@ export function SearchBar({
         onSubmit={submit}
         role="search"
         aria-label="Search apartments"
-        className={`card relative grid gap-1 p-2 ${compact ? "md:grid-cols-[1fr_1fr_auto_auto]" : "md:grid-cols-[1fr_1fr_auto_auto] md:rounded-full"}`}
+        className={`glass relative grid gap-1 p-2 ${compact ? "md:grid-cols-[1fr_1fr_auto_auto]" : "md:grid-cols-[1fr_1fr_auto_auto] md:rounded-full"}`}
       >
         {(["in", "out"] as const).map((which) => {
           const value = which === "in" ? checkIn : checkOut;
@@ -91,7 +91,7 @@ export function SearchBar({
               onClick={() => setCalOpen((o) => !o || which === "out")}
               aria-expanded={calOpen}
               aria-haspopup="dialog"
-              className={`${cell} ${calOpen && (which === "in" ? !checkIn || !!checkOut : !!checkIn && !checkOut) ? "bg-ivory" : ""}`}
+              className={`${cell} ${calOpen && (which === "in" ? !checkIn || !!checkOut : !!checkIn && !checkOut) ? "bg-white/70 shadow-sm" : ""}`}
             >
               <CalendarDays
                 className="size-5 shrink-0 text-brand"
@@ -131,7 +131,7 @@ export function SearchBar({
                 type="button"
                 onClick={() => setGuests((g) => Math.max(1, g - 1))}
                 disabled={guests <= 1}
-                className="grid size-8 place-items-center rounded-full border border-line hover:border-charcoal disabled:opacity-30"
+                className="grid size-8 place-items-center rounded-full border border-white/80 bg-white/50 hover:border-charcoal disabled:opacity-30"
                 aria-label="Fewer guests"
               >
                 <Minus className="size-3.5" />
@@ -147,7 +147,7 @@ export function SearchBar({
                 type="button"
                 onClick={() => setGuests((g) => Math.min(MAX_GUESTS, g + 1))}
                 disabled={guests >= MAX_GUESTS}
-                className="grid size-8 place-items-center rounded-full border border-line hover:border-charcoal disabled:opacity-30"
+                className="grid size-8 place-items-center rounded-full border border-white/80 bg-white/50 hover:border-charcoal disabled:opacity-30"
                 aria-label="More guests"
               >
                 <Plus className="size-3.5" />
@@ -164,7 +164,7 @@ export function SearchBar({
         </button>
       </form>
       {calOpen && (
-        <div role="dialog" aria-label="Choose dates" className="card mt-3 p-5">
+        <div role="dialog" aria-label="Choose dates" className="glass mt-3 p-5">
           <DateRangeCalendar
             today={today}
             unavailable={[]}

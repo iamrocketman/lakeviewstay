@@ -62,6 +62,15 @@
   .field:focus { outline: none; border-color: var(--color-charcoal); box-shadow: 0 0 0 3px rgb(32 32 32 / .08); }
   .field[aria-invalid="true"] { border-color: var(--color-brand); }
   .label { display: block; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-slate); margin-bottom: .35rem; }
+  /* Frosted glass: needs colour behind it to show */
+  .glass {
+    background: linear-gradient(135deg, rgb(255 255 255 / .72), rgb(255 255 255 / .42));
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    backdrop-filter: blur(22px) saturate(170%);
+    border: 1px solid rgb(255 255 255 / .75);
+    border-radius: 1.25rem;
+    box-shadow: 0 1px 0 rgb(255 255 255 / .9) inset, 0 -1px 0 rgb(32 32 32 / .04) inset, 0 24px 48px -20px rgb(120 30 30 / .28), 0 2px 6px rgb(32 32 32 / .05);
+  }
   .card { background: white; border-radius: 1.25rem; border: 1px solid var(--color-line); box-shadow: var(--shadow-card); }
   .eyebrow { font-size: .75rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--color-brand); }
   .badge { display: inline-flex; align-items: center; gap: .3rem; border-radius: 9999px; padding: .2rem .65rem; font-size: .75rem; font-weight: 600; }
