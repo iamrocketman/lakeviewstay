@@ -230,7 +230,9 @@ After changing API types, run `cargo run -- openapi > ../frontend/openapi.json` 
 
 ### 2. API on Fly.io (recommended) or Railway
 
-**Fly.io** (`backend/fly.toml`; region `sin`; one machine always on so the scheduler runs):
+**Fly.io, from the dashboard ("Launch from GitHub"):** the repository root has a `Dockerfile` and `fly.toml` (app `lakeviewstay`, region `sin`) that build the API from `backend/`, so the launcher finds them. Keep region **Singapore (sin)**, add the secrets below in the launch form, and deploy. The website itself goes to Vercel (step 3).
+
+**Fly.io, from the command line** (`backend/fly.toml`; region `sin`; one machine always on so the scheduler runs):
 
 ```bash
 cd backend

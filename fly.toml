@@ -1,0 +1,34 @@
+# Fly.io config for the Lakeview Stay API, used when deploying from the repository root
+# (Fly "Launch from GitHub" or `fly deploy` here). Set secrets with `fly secrets set` (see README).
+app = "lakeviewstay"
+primary_region = "sin"          # Singapore: closest Fly region to Dhaka
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  LOG_FORMAT = "json"
+  # Browser traffic arrives through the Vercel /api rewrite, so the socket / fly-client-ip is
+  # Vercel's address. Vercel puts the visitor's IP first in X-Forwarded-For; rate limits key on it.
+  CLIENT_IP_HEADER = "x-forwarded-for"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # The Airbnb sync scheduler runs inside the server process: keep one machine running,
+  # otherwise calendars are only synced while someone is using the site.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

@@ -1,0 +1,6 @@
+# Only backend/ is needed to build the API image.
+*
+!backend/Cargo.toml
+!backend/Cargo.lock
+!backend/src
+!backend/migrations
