@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useWatch, type Counts } from "./useWatch";
-import { BellRing, BedDouble, Siren, Volume2, VolumeX, CalendarCheck, CalendarDays, ClipboardList, ExternalLink, Inbox, LayoutDashboard, LogOut, Menu, ScrollText, Settings, Star, Users, Wallet, X } from "lucide-react";
+import { BellRing, BedDouble, TicketPercent, Siren, Volume2, VolumeX, CalendarCheck, CalendarDays, ClipboardList, ExternalLink, Inbox, LayoutDashboard, LogOut, Menu, ScrollText, Settings, Star, Users, Wallet, X } from "lucide-react";
 import { api } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +18,7 @@ const NAV: { href: string; label: string; icon: typeof Inbox; adminOnly?: boolea
   { href: "/admin/bookings", label: "Bookings", icon: ClipboardList },
   { href: "/admin/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/admin/properties", label: "Properties", icon: BedDouble },
+  { href: "/admin/coupons", label: "Coupons", icon: TicketPercent },
   { href: "/admin/reviews", label: "Reviews", icon: Star },
   { href: "/admin/settings", label: "Settings", icon: Settings },
   { href: "/admin/users", label: "Users", icon: Users, adminOnly: true },

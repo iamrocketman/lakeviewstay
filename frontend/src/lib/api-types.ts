@@ -445,6 +445,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/bookings/{id}/pay-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a new payment link for a booking waiting for payment (the old one stops working). */
+        post: operations["new_pay_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/bookings/{id}/payments": {
         parameters: {
             query?: never;
@@ -625,6 +642,40 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/coupons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list"];
+        put?: never;
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/coupons/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a coupon. Bookings that already use it keep the discount they got. */
+        put: operations["update"];
+        post?: never;
+        /** Delete a coupon. Bookings that used it keep the code and discount on record. */
+        delete: operations["delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -911,6 +962,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/settings/bkash-qr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload (or remove) the bKash QR shown to guests on the payment page. */
+        put: operations["put_bkash_qr"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -1125,6 +1193,26 @@ export interface paths {
         put?: never;
         /** Report a bKash/Nagad payment. The booking moves to PAYMENT_SUBMITTED for the host to verify. */
         post: operations["submit_pay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pay/{reference}/coupon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a coupon code before paying (or remove it by sending no code). The new amounts are
+         *     worked out on the server. Only while the booking is waiting for payment.
+         */
+        post: operations["coupon"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1411,6 +1499,8 @@ export interface components {
             cleaningFee: number;
             /** Format: date-time */
             confirmedAt?: string | null;
+            /** @description Coupon the guest applied (already taken off the total) */
+            couponCode?: string | null;
             /** Format: date-time */
             createdAt: string;
             currency: string;
@@ -1419,6 +1509,11 @@ export interface components {
              * @description Paid first (20% for stays of 7+ nights, otherwise the full total)
              */
             depositAmount: number;
+            /**
+             * Format: int64
+             * @description Taka taken off by the coupon; total_amount + discount_amount is the price before it
+             */
+            discountAmount: number;
             guestEmail: string;
             guestMessage?: string | null;
             guestName: string;
@@ -1681,6 +1776,37 @@ export interface components {
              */
             pendingApproval: number;
         };
+        CouponBody: {
+            /** @description The code to apply; leave out to remove the current one */
+            code?: string | null;
+            /** @description Secret from the payment link (not needed when signed in as the booking's guest) */
+            t?: string | null;
+        };
+        CouponDto: {
+            active: boolean;
+            code: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description PERCENT | AMOUNT */
+            kind: string;
+            /** Format: int32 */
+            maxUses?: number | null;
+            note: string;
+            /**
+             * Format: int64
+             * @description Bookings holding the code that were not rejected or cancelled
+             */
+            uses: number;
+            /**
+             * Format: int64
+             * @description Percent (1-100) or whole taka
+             */
+            value: number;
+        };
         Dashboard: {
             /** Format: int64 */
             activeProperties: number;
@@ -1928,21 +2054,34 @@ export interface components {
              */
             balanceAmount: number;
             bkashNumber: string;
+            /** @description The host's bKash QR as a `data:` URL, if one was uploaded */
+            bkashQr?: string | null;
             /** Format: date */
             checkIn: string;
             /** Format: date */
             checkOut: string;
+            couponCode?: string | null;
             /**
              * Format: int64
              * @description Pay this now
              */
             depositAmount: number;
+            /**
+             * Format: int64
+             * @description Taka taken off by the coupon
+             */
+            discountAmount: number;
             guestName: string;
             /** Format: int32 */
             guests: number;
             nagadNumber: string;
             /** Format: int32 */
             nights: number;
+            /**
+             * Format: int64
+             * @description Price before the coupon (equals total_amount when there is none)
+             */
+            originalAmount: number;
             /** Format: date-time */
             paymentExpiresAt?: string | null;
             paymentInstructions: string;
@@ -2182,6 +2321,13 @@ export interface components {
             /** @description Devices a test notification was queued for */
             queued: number;
         };
+        QrBody: {
+            /**
+             * @description The QR image: base64 or a `data:image/...;base64,` URL (JPEG, PNG or WebP, max 2 MB).
+             *     Empty or missing removes it.
+             */
+            image?: string | null;
+        };
         QueueItem: {
             /**
              * Format: int64
@@ -2208,10 +2354,14 @@ export interface components {
             checkOut: string;
             /** @description What it clashes with */
             clashes: string[];
+            /** @description Coupon the guest applied (already taken off the total) */
+            couponCode?: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: int64 */
             depositAmount: number;
+            /** Format: int64 */
+            discountAmount: number;
             guestEmail: string;
             guestName: string;
             guestPhone: string;
@@ -2279,6 +2429,8 @@ export interface components {
             address: string;
             /** @description bKash number guests send money to (shown on the payment page) */
             bkashNumber?: string;
+            /** @description Read only: the uploaded bKash QR as a `data:` URL (change it with PUT /api/admin/settings/bkash-qr) */
+            bkashQr?: string | null;
             businessName: string;
             email: string;
             facebookUrl: string;
@@ -2386,6 +2538,13 @@ export interface components {
              */
             password: string;
             token: string;
+        };
+        /**
+         * @description A booking plus the guest's payment link, returned once when the link is made, so the host
+         *     can also send it by WhatsApp (only its hash is stored, so it can't be shown again later).
+         */
+        WithPayLink: components["schemas"]["Booking"] & {
+            payLink: string;
         };
     };
     responses: never;
@@ -3112,7 +3271,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Booking"];
+                    "application/json": components["schemas"]["WithPayLink"];
                 };
             };
             /** @description ALREADY_HANDLED (data.status) or DATES_UNAVAILABLE (data.conflicts) */
@@ -3268,6 +3427,36 @@ export interface operations {
             };
         };
     };
+    new_pay_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithPayLink"];
+                };
+            };
+            /** @description ALREADY_HANDLED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     add_payment: {
         parameters: {
             query?: never;
@@ -3346,7 +3535,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Booking"];
+                    "application/json": components["schemas"]["WithPayLink"];
                 };
             };
             409: {
@@ -3554,6 +3743,110 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Counts"];
                 };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponDto"][];
+                };
+            };
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CouponBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponDto"];
+                };
+            };
+            /** @description CODE_TAKEN */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CouponBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponDto"];
+                };
+            };
+            /** @description CODE_TAKEN */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -4081,6 +4374,37 @@ export interface operations {
             };
         };
     };
+    put_bkash_qr: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QrBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsDto"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_users: {
         parameters: {
             query?: never;
@@ -4494,6 +4818,57 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    coupon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CouponBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayInfo"];
+                };
+            };
+            /** @description ALREADY_HANDLED or PAYMENT_WINDOW_CLOSED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description COUPON_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;

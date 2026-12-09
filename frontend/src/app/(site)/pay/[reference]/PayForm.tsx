@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Copy, Loader2, Send } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Check, Copy, Download, Loader2, Send, TicketPercent, X } from "lucide-react";
 import { api, ClientApiError, type Schemas } from "@/lib/client";
 import { formatBDT } from "@/lib/pricing";
 
@@ -41,7 +42,66 @@ function CopyNumber({ n }: { n: string }) {
   );
 }
 
-export function PayForm({ info, token }: { info: PayInfo; token: string }) {
+/** Optional coupon, applied before paying: the server works out the new amount. */
+function Coupon({ info, token, onChange }: { info: PayInfo; token: string; onChange: (i: PayInfo) => void }) {
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function send(c: string | null) {
+    setBusy(true);
+    setError("");
+    try {
+      const next = await api<PayInfo>(`/api/pay/${encodeURIComponent(info.reference)}/coupon`, { json: { t: token || undefined, code: c } });
+      onChange(next);
+      setCode("");
+      setOpen(false);
+    } catch (err) {
+      setError(err instanceof ClientApiError ? (err.errors.couponCode ?? err.message) : "Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (info.couponCode)
+    return (
+      <div className="flex items-center gap-3 rounded-2xl bg-emerald-50 p-3 text-sm text-emerald-900">
+        <TicketPercent className="size-5 shrink-0" aria-hidden />
+        <p className="min-w-0 flex-1">
+          Coupon <b className="font-mono">{info.couponCode}</b> applied: you save <b>{formatBDT(info.discountAmount)}</b>.
+        </p>
+        <button type="button" onClick={() => send(null)} disabled={busy} className="btn btn-ghost btn-sm" aria-label="Remove coupon">
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <X className="size-4" />} Remove
+        </button>
+      </div>
+    );
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="flex items-center gap-2 text-sm font-semibold text-brand underline-offset-2 hover:underline">
+        <TicketPercent className="size-4" aria-hidden /> Have a coupon code?
+      </button>
+    );
+  return (
+    <form
+      className="card p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (code.trim()) send(code);
+      }}
+    >
+      <label className="label" htmlFor="coupon">Coupon code</label>
+      <p className="mb-2 text-xs text-slate">Apply it before you send money, so you pay the new amount.</p>
+      <div className="flex gap-2">
+        <input id="coupon" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" maxLength={30} placeholder="e.g. EID10" className="field min-w-0 flex-1 font-mono uppercase placeholder:font-sans placeholder:normal-case" aria-invalid={!!error} />
+        <button className="btn btn-primary shrink-0" disabled={busy || !code.trim()}>{busy ? <Loader2 className="size-4 animate-spin" /> : null} Apply</button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-brand">{error}</p>}
+    </form>
+  );
+}
+
+export function PayForm({ info: initial, token }: { info: PayInfo; token: string }) {
+  const router = useRouter();
+  const [info, setInfo] = useState(initial);
   const wallets = [
     { id: "BKASH", name: "bKash", number: info.bkashNumber },
     { id: "NAGAD", name: "Nagad", number: info.nagadNumber },
@@ -78,6 +138,15 @@ export function PayForm({ info, token }: { info: PayInfo; token: string }) {
 
   return (
     <div className="mt-6 space-y-5">
+      <Coupon
+        info={info}
+        token={token}
+        onChange={(i) => {
+          setInfo(i);
+          router.refresh(); // the summary above comes from the server
+        }}
+      />
+
       <p className="rounded-2xl bg-amber-100 p-4 text-sm text-amber-900">
         We are holding these dates for you. Please pay <b>{formatBDT(info.depositAmount)}</b>
         {left ? ` (${left})` : ""}. If payment does not arrive in time, the dates are released.
@@ -108,8 +177,23 @@ export function PayForm({ info, token }: { info: PayInfo; token: string }) {
             <p className="font-mono text-xl font-bold tracking-wide">{chosen.number}</p>
             <CopyNumber n={chosen.number} />
           </div>
-          <p className="mt-2 text-sm text-charcoal/75">Amount: <b>{formatBDT(info.depositAmount)}</b>. Reference: <b>{info.reference}</b></p>
+          <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-charcoal/80">
+            <li>Open the {chosen.name} app and tap <b>Send Money</b>.</li>
+            <li>Paste the number above.</li>
+            <li>Amount: <b>{formatBDT(info.depositAmount)}</b>. Reference: <b className="font-mono">{info.reference}</b></li>
+            <li>Confirm with your PIN and keep the TrxID from the SMS.</li>
+          </ol>
           {info.paymentInstructions && <p className="mt-2 text-sm text-charcoal/75">{info.paymentInstructions}</p>}
+          {chosen.id === "BKASH" && info.bkashQr && (
+            <div className="mt-4 flex flex-col items-center gap-2 border-t border-line pt-4 text-center">
+              <p className="text-sm text-charcoal/75">Paying from another phone or a bank app? Scan this QR.</p>
+              {/* eslint-disable-next-line @next/next/no-img-element -- data: URL from our API */}
+              <img src={info.bkashQr} alt={`bKash QR for ${chosen.number}`} className="w-full max-w-[220px] rounded-xl border border-line bg-white" />
+              <a href={info.bkashQr} download={`lakeview-bkash-${info.reference}.${info.bkashQr.startsWith("data:image/png") ? "png" : info.bkashQr.startsWith("data:image/webp") ? "webp" : "jpg"}`} className="btn btn-ghost btn-sm">
+                <Download className="size-4" /> Save QR image
+              </a>
+            </div>
+          )}
         </div>
       )}
 

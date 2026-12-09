@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, ClientApiError } from "@/lib/client";
 import { formatBDT } from "@/lib/pricing";
+import { PayLinkBox, rememberPayLink } from "./PayLinkBox";
 
 /** The fields the actions need; both queue items and full bookings have them. */
 export type FlowBooking = {
@@ -17,12 +18,14 @@ export type FlowBooking = {
   balanceAmount: number;
   totalAmount: number;
   amountPaid?: number;
+  guestName?: string;
+  guestPhone?: string;
 };
 
 type Kind = "approve" | "reject" | "verify-payment" | "reject-payment" | "balance-received" | "confirm" | "cancel" | "complete";
 
 const DONE: Record<Kind, string> = {
-  approve: "Approved. The guest has been emailed a payment link and the dates are held for 6 hours.",
+  approve: "Approved. The dates are held for 6 hours and the guest has been emailed a payment link (you can also send it by WhatsApp).",
   reject: "Request rejected. The guest has been told.",
   "verify-payment": "Payment verified. The booking is confirmed and the guest has been emailed.",
   "reject-payment": "Marked as not received. The guest has a new link and 6 more hours.",
@@ -63,7 +66,8 @@ export function FlowActions({ b, onChanged, full = false }: { b: FlowBooking; on
     setBusy(kind);
     setMsg(null);
     try {
-      await api(`/api/admin/bookings/${b.id}/${kind}`, { json: { notify, ...body } });
+      const r = await api<{ payLink?: string }>(`/api/admin/bookings/${b.id}/${kind}`, { json: { notify, ...body } });
+      if (r?.payLink) rememberPayLink(b.id, r.payLink);
       setMsg({ ok: true, text: DONE[kind] });
       setAsking(null);
       setReason("");
@@ -142,6 +146,8 @@ export function FlowActions({ b, onChanged, full = false }: { b: FlowBooking; on
           )}
         </div>
       )}
+
+      {s === "AWAITING_PAYMENT" && <PayLinkBox id={b.id} reference={b.reference} guestName={b.guestName} guestPhone={b.guestPhone} />}
 
       {msg && (
         <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "rounded-lg bg-emerald-50 p-2.5 text-sm text-emerald-900" : "rounded-lg bg-accent p-2.5 text-sm font-medium text-accent-foreground"}>

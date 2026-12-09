@@ -30,6 +30,11 @@ pub struct PayInfo {
     pub nights: i32,
     pub guests: i32,
     pub total_amount: i64,
+    /// Price before the coupon (equals total_amount when there is none)
+    pub original_amount: i64,
+    /// Taka taken off by the coupon
+    pub discount_amount: i64,
+    pub coupon_code: Option<String>,
     /// Pay this now
     pub deposit_amount: i64,
     /// Pay at check-in
@@ -38,6 +43,8 @@ pub struct PayInfo {
     pub bkash_number: String,
     pub nagad_number: String,
     pub payment_instructions: String,
+    /// The host's bKash QR as a `data:` URL, if one was uploaded
+    pub bkash_qr: Option<String>,
     /// The TrxID the guest already submitted (while waiting for verification)
     pub submitted_trx_id: Option<String>,
 }
@@ -78,8 +85,10 @@ async fn find(
 async fn info(s: &AppState, id: Uuid) -> AppResult<PayInfo> {
     Ok(sqlx::query_as(
         "SELECT b.reference, b.status, p.name AS property_name, b.guest_name, b.check_in, b.check_out, b.nights, b.guests,
-                b.total_amount, b.deposit_amount, b.balance_amount, b.payment_expires_at,
+                b.total_amount, b.total_amount + b.discount_amount AS original_amount, b.discount_amount, b.coupon_code,
+                b.deposit_amount, b.balance_amount, b.payment_expires_at,
                 st.bkash_number, st.nagad_number, st.payment_instructions,
+                CASE WHEN st.bkash_qr IS NOT NULL THEN 'data:' || st.bkash_qr_type || ';base64,' || translate(encode(st.bkash_qr, 'base64'), E'\n', '') END AS bkash_qr,
                 (SELECT pm.trx_id FROM payments pm WHERE pm.booking_id = b.id AND pm.review = 'SUBMITTED' ORDER BY pm.created_at DESC LIMIT 1) AS submitted_trx_id
            FROM bookings b JOIN properties p ON p.id = b.property_id CROSS JOIN site_settings st
           WHERE b.id = $1 AND st.id = 1",
@@ -199,5 +208,61 @@ pub async fn submit_pay(
     tokio::spawn(async move {
         crate::notify::payment_submitted(&m, &pool, &b2, &method, &sender, &trx).await
     });
+    Ok(Json(info(&s, id).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CouponBody {
+    /// Secret from the payment link (not needed when signed in as the booking's guest)
+    pub t: Option<String>,
+    /// The code to apply; leave out to remove the current one
+    pub code: Option<String>,
+}
+
+/// Apply a coupon code before paying (or remove it by sending no code). The new amounts are
+/// worked out on the server. Only while the booking is waiting for payment.
+#[utoipa::path(post, path = "/api/pay/{reference}/coupon", tag = "public", params(("reference" = String, Path)), request_body = CouponBody,
+    responses((status = 200, body = PayInfo), (status = 409, description = "ALREADY_HANDLED or PAYMENT_WINDOW_CLOSED", body = crate::error::ErrorBody),
+              (status = 422, description = "COUPON_INVALID", body = crate::error::ErrorBody), (status = 429, body = crate::error::ErrorBody)))]
+pub async fn coupon(
+    State(s): State<AppState>,
+    guest: Option<GuestUser>,
+    headers: HeaderMap,
+    Path(reference): Path<String>,
+    ApiJson(body): ApiJson<CouponBody>,
+) -> AppResult<Json<PayInfo>> {
+    let ip = util::ip(&headers, &s);
+    if let Some(ip) = &ip {
+        enforce(
+            &s.pool,
+            &format!("pay:coupon:ip:{ip}"),
+            20,
+            3600,
+            "Too many attempts. Please wait and try again.",
+        )
+        .await?;
+    }
+    let id = find(&s, &reference, body.t.as_deref(), guest.as_ref()).await?;
+    // stops guessing codes through one booking
+    enforce(
+        &s.pool,
+        &format!("pay:coupon:booking:{id}"),
+        10,
+        3600,
+        "Too many attempts for this booking. Please contact us.",
+    )
+    .await?;
+    let code = body
+        .code
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty());
+    let b = match code {
+        Some(c) => crate::booking::coupon::apply(&s.pool, id, c).await?,
+        None => crate::booking::coupon::remove(&s.pool, id).await?,
+    };
+    audit(&s.pool, None, if code.is_some() { "coupon.applied" } else { "coupon.removed" }, "Booking", Some(id.to_string()),
+        Some(serde_json::json!({ "reference": b.reference, "code": b.coupon_code, "discount": b.discount_amount, "total": b.total_amount })), ip.as_deref()).await;
     Ok(Json(info(&s, id).await?))
 }

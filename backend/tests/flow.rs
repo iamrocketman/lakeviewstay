@@ -871,3 +871,294 @@ async fn quote_shows_the_deposit_split(pool: PgPool) {
         (Some(11000), Some(0))
     );
 }
+
+fn token_of(link: &Value) -> String {
+    let l = link.as_str().expect("payLink");
+    l[l.find("?t=").unwrap() + 3..].to_string()
+}
+
+async fn coupon(app: &Router, cookie: &str, body: Value) -> Resp {
+    call(
+        app,
+        Method::POST,
+        "/api/admin/coupons",
+        Some(body),
+        Some(cookie),
+    )
+    .await
+}
+
+async fn apply(app: &Router, r: &str, t: &str, code: Option<&str>) -> Resp {
+    call(
+        app,
+        Method::POST,
+        &format!("/api/pay/{r}/coupon"),
+        Some(json!({"t": t, "code": code})),
+        None,
+    )
+    .await
+}
+
+#[sqlx::test]
+async fn a_coupon_lowers_what_the_guest_pays_and_is_locked_once_they_report_payment(pool: PgPool) {
+    let (app, _) = app(&pool);
+    set_wallets(&pool).await;
+    let host = admin_login(&app, &pool, "host@example.com", "ADMIN").await;
+    let staff = admin_login(&app, &pool, "staff@example.com", "STAFF").await;
+    assert_eq!(
+        coupon(
+            &app,
+            &staff,
+            json!({"code": "SAVE10", "kind": "PERCENT", "value": 10})
+        )
+        .await
+        .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        coupon(
+            &app,
+            &host,
+            json!({"code": "SAVE10", "kind": "PERCENT", "value": 120})
+        )
+        .await
+        .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let c = coupon(
+        &app,
+        &host,
+        json!({"code": "save10", "kind": "percent", "value": 10}),
+    )
+    .await;
+    assert_eq!(c.status, StatusCode::OK, "{}", c.text());
+    assert_eq!(c.json()["code"], "SAVE10");
+    assert_eq!(
+        coupon(
+            &app,
+            &host,
+            json!({"code": "SAVE10", "kind": "AMOUNT", "value": 5})
+        )
+        .await
+        .json()["code"],
+        "CODE_TAKEN"
+    );
+
+    let p = make_property(&pool, PropOpts::default()).await;
+    let id = request(&pool, p, "2030-08-01", "2030-08-04", "guest@example.com").await;
+    let r = reference(&pool, id).await;
+    // approving hands the host the guest's link, so it can go by WhatsApp too
+    let a = post(&app, &host, id, "approve").await;
+    assert_eq!(a.status, StatusCode::OK, "{}", a.text());
+    assert_eq!(a.json()["status"], "AWAITING_PAYMENT");
+    let t = token_of(&a.json()["payLink"]);
+    let before = view_pay(&app, &r, Some(&t)).await.json();
+    let total = before["totalAmount"].as_i64().unwrap();
+    assert_eq!(before["originalAmount"].as_i64(), Some(total));
+
+    let bad = apply(&app, &r, &t, Some("NOPE1")).await;
+    assert_eq!(
+        (bad.status, bad.json()["code"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("COUPON_INVALID"))
+    );
+    let ok = apply(&app, &r, &t, Some(" save 10 ")).await;
+    assert_eq!(ok.status, StatusCode::OK, "{}", ok.text());
+    let j = ok.json();
+    let disc = total / 10;
+    assert_eq!(
+        (
+            j["discountAmount"].as_i64(),
+            j["totalAmount"].as_i64(),
+            j["depositAmount"].as_i64()
+        ),
+        (Some(disc), Some(total - disc), Some(total - disc))
+    );
+    assert_eq!(j["originalAmount"].as_i64(), Some(total));
+    assert_eq!(j["couponCode"], "SAVE10");
+    // removing it restores the price; applying again works
+    assert_eq!(
+        apply(&app, &r, &t, None).await.json()["totalAmount"].as_i64(),
+        Some(total)
+    );
+    apply(&app, &r, &t, Some("SAVE10")).await;
+
+    let paid = call(
+        &app,
+        Method::POST,
+        &format!("/api/pay/{r}"),
+        Some(
+            json!({"t": t, "method": "BKASH", "senderNumber": "01811222333", "trxId": "CPN12345"}),
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(paid.status, StatusCode::OK, "{}", paid.text());
+    let amount: i64 = sqlx::query_scalar("SELECT amount FROM payments WHERE booking_id = $1")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(amount, total - disc);
+    // reported: the price can no longer change
+    assert_eq!(
+        apply(&app, &r, &t, None).await.json()["code"],
+        "ALREADY_HANDLED"
+    );
+    let list = call(&app, Method::GET, "/api/admin/coupons", None, Some(&staff))
+        .await
+        .json();
+    assert_eq!(list[0]["uses"], 1);
+    // verified: the booking is confirmed for the discounted amount, fully paid
+    let v = post(&app, &host, id, "verify-payment").await.json();
+    assert_eq!(
+        (
+            v["status"].as_str(),
+            v["paymentStatus"].as_str(),
+            v["couponCode"].as_str()
+        ),
+        (Some("CONFIRMED"), Some("PAID"), Some("SAVE10"))
+    );
+}
+
+#[sqlx::test]
+async fn coupon_limits_expiry_and_long_stay_deposits(pool: PgPool) {
+    let (app, _) = app(&pool);
+    set_wallets(&pool).await;
+    let host = admin_login(&app, &pool, "host@example.com", "ADMIN").await;
+    let past = (chrono::Utc::now() - chrono::Duration::hours(1)).to_rfc3339();
+    coupon(
+        &app,
+        &host,
+        json!({"code": "OLD", "kind": "AMOUNT", "value": 100, "expiresAt": past}),
+    )
+    .await;
+    let off = coupon(
+        &app,
+        &host,
+        json!({"code": "PAUSED", "kind": "AMOUNT", "value": 100, "active": false}),
+    )
+    .await;
+    assert_eq!(off.status, StatusCode::OK);
+    coupon(
+        &app,
+        &host,
+        json!({"code": "ONCE", "kind": "AMOUNT", "value": 1000, "maxUses": 1}),
+    )
+    .await;
+    coupon(
+        &app,
+        &host,
+        json!({"code": "FREE", "kind": "PERCENT", "value": 100}),
+    )
+    .await;
+
+    let p = make_property(&pool, PropOpts::default()).await;
+    let a = request(&pool, p, "2030-08-01", "2030-08-03", "a@example.com").await;
+    let b = request(&pool, p, "2030-09-01", "2030-09-09", "b@example.com").await; // 8 nights: 20% deposit
+    let ta = token_of(&post(&app, &host, a, "approve").await.json()["payLink"]);
+    let tb = token_of(&post(&app, &host, b, "approve").await.json()["payLink"]);
+    let (ra, rb) = (reference(&pool, a).await, reference(&pool, b).await);
+
+    assert!(
+        apply(&app, &ra, &ta, Some("OLD")).await.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("expired")
+    );
+    assert!(
+        apply(&app, &ra, &ta, Some("PAUSED")).await.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("not valid")
+    );
+    assert_eq!(
+        apply(&app, &ra, &ta, Some("ONCE")).await.status,
+        StatusCode::OK
+    );
+    assert!(
+        apply(&app, &rb, &tb, Some("ONCE")).await.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("used up")
+    );
+    // a released booking gives its use back
+    sqlx::query("UPDATE bookings SET status = 'CANCELLED' WHERE id = $1")
+        .bind(a)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let j = apply(&app, &rb, &tb, Some("ONCE")).await.json();
+    let total = j["totalAmount"].as_i64().unwrap();
+    assert_eq!(j["discountAmount"], 1000);
+    assert_eq!(j["depositAmount"].as_i64(), Some((total * 20 + 99) / 100));
+    assert_eq!(
+        j["depositAmount"].as_i64().unwrap() + j["balanceAmount"].as_i64().unwrap(),
+        total
+    );
+    // switching codes recalculates from the original price; 100% still leaves ৳1 to pay
+    let j = apply(&app, &rb, &tb, Some("FREE")).await.json();
+    assert_eq!(
+        (j["totalAmount"].as_i64(), j["discountAmount"].as_i64()),
+        (Some(1), Some(total + 1000 - 1))
+    );
+}
+
+#[sqlx::test]
+async fn hosts_can_issue_a_new_payment_link_and_upload_a_bkash_qr(pool: PgPool) {
+    let (app, _) = app(&pool);
+    set_wallets(&pool).await;
+    let host = admin_login(&app, &pool, "host@example.com", "ADMIN").await;
+    let staff = admin_login(&app, &pool, "staff@example.com", "STAFF").await;
+    let p = make_property(&pool, PropOpts::default()).await;
+    let id = request(&pool, p, "2030-08-01", "2030-08-03", "g@example.com").await;
+    let r = reference(&pool, id).await;
+    assert_eq!(
+        post(&app, &staff, id, "pay-link").await.json()["code"],
+        "ALREADY_HANDLED"
+    );
+    let old = token_of(&post(&app, &host, id, "approve").await.json()["payLink"]);
+    let new = token_of(&post(&app, &staff, id, "pay-link").await.json()["payLink"]);
+    assert_eq!(
+        view_pay(&app, &r, Some(&old)).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(view_pay(&app, &r, Some(&new)).await.status, StatusCode::OK);
+
+    use base64::Engine;
+    let jpeg = format!(
+        "data:image/jpeg;base64,{}",
+        base64::engine::general_purpose::STANDARD
+            .encode([0xFF, 0xD8, 0xFF, 0xE0, 0, 16, b'J', b'F', b'I', b'F'])
+    );
+    let put = |c: String, img: Value| {
+        let app = app.clone();
+        async move {
+            call(
+                &app,
+                Method::PUT,
+                "/api/admin/settings/bkash-qr",
+                Some(json!({"image": img})),
+                Some(&c),
+            )
+            .await
+        }
+    };
+    assert_eq!(
+        put(staff.clone(), json!(jpeg)).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        put(host.clone(), json!("data:image/png;base64,aGVsbG8="))
+            .await
+            .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let s = put(host.clone(), json!(jpeg)).await;
+    assert_eq!(s.status, StatusCode::OK, "{}", s.text());
+    assert_eq!(s.json()["bkashQr"], json!(jpeg));
+    assert_eq!(
+        view_pay(&app, &r, Some(&new)).await.json()["bkashQr"],
+        json!(jpeg)
+    );
+    assert!(put(host.clone(), Value::Null).await.json()["bkashQr"].is_null());
+}

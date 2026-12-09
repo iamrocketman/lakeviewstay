@@ -52,6 +52,10 @@ pub struct Booking {
     pub rejected_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Coupon the guest applied (already taken off the total)
+    pub coupon_code: Option<String>,
+    /// Taka taken off by the coupon; total_amount + discount_amount is the price before it
+    pub discount_amount: i64,
 }
 
 /// Statuses that hold the dates (also the `bookings_no_overlap` constraint's WHERE).
@@ -79,7 +83,7 @@ pub fn split_deposit(total: i64, nights: i32) -> (i64, i64) {
 #[macro_export]
 macro_rules! booking_cols {
     () => {
-        "id, reference, property_id, check_in, check_out, nights, guests, guest_name, guest_email, guest_phone, guest_message, nightly_rate, subtotal, cleaning_fee, total_amount, currency, status, payment_status, source, internal_notes, confirmed_at, cancelled_at, cancel_reason, deposit_amount, balance_amount, approval_expires_at, payment_expires_at, approved_at, rejected_at, created_at, updated_at"
+        "id, reference, property_id, check_in, check_out, nights, guests, guest_name, guest_email, guest_phone, guest_message, nightly_rate, subtotal, cleaning_fee, total_amount, currency, status, payment_status, source, internal_notes, confirmed_at, cancelled_at, cancel_reason, deposit_amount, balance_amount, approval_expires_at, payment_expires_at, approved_at, rejected_at, created_at, updated_at, coupon_code, discount_amount"
     };
 }
 

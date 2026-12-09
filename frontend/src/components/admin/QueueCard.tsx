@@ -40,6 +40,9 @@ export function QueueCard({ it, onChanged }: { it: Item; onChanged: () => void }
         <div className="col-span-2 flex items-center gap-1.5"><CalendarDays className="size-4 text-muted-foreground" />{fmtDate(it.checkIn, { day: "numeric", month: "short" })} – {fmtDate(it.checkOut)} · {it.nights} night{it.nights > 1 ? "s" : ""}</div>
         <div className="flex items-center gap-1.5"><Users className="size-4 text-muted-foreground" />{it.guests} guest{it.guests > 1 ? "s" : ""}</div>
         <a href={`tel:${it.guestPhone.replace(/\s/g, "")}`} className="flex items-center gap-1.5 truncate hover:text-primary"><Phone className="size-4 text-muted-foreground" />{it.guestPhone}</a>
+        {it.couponCode && (
+          <><div className="text-emerald-700">Coupon {it.couponCode}</div><div className="text-right font-semibold text-emerald-700">− {formatBDT(it.discountAmount)}</div></>
+        )}
         <div className="text-muted-foreground">Total</div><div className="text-right font-semibold">{formatBDT(it.totalAmount)}</div>
         {it.status !== "CONFIRMED" ? (
           <><div className="text-muted-foreground">{it.balanceAmount > 0 ? "Deposit (20%)" : "Pay in full"}</div><div className="text-right font-semibold">{formatBDT(it.depositAmount)}</div></>

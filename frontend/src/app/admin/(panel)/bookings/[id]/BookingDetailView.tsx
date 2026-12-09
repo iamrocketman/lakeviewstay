@@ -103,6 +103,7 @@ export function BookingDetailView({ id }: { id: string }) {
               <dl className="mt-5 space-y-1.5 border-t pt-4 text-sm">
                 <div className="flex justify-between"><dt>{formatBDT(b.nightlyRate)} × {b.nights} nights</dt><dd>{formatBDT(b.subtotal)}</dd></div>
                 {b.cleaningFee > 0 && <div className="flex justify-between"><dt>Cleaning fee</dt><dd>{formatBDT(b.cleaningFee)}</dd></div>}
+                {b.couponCode && <div className="flex justify-between text-emerald-700"><dt>Coupon {b.couponCode}</dt><dd>− {formatBDT(b.discountAmount)}</dd></div>}
                 <div className="flex justify-between font-bold"><dt>Total</dt><dd>{formatBDT(b.totalAmount)}</dd></div>
                 {b.balanceAmount > 0 && (
                   <>

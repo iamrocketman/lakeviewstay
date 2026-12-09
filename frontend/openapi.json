@@ -952,7 +952,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Booking"
+                  "$ref": "#/components/schemas/WithPayLink"
                 }
               }
             }
@@ -1185,6 +1185,47 @@
         }
       }
     },
+    "/api/admin/bookings/{id}/pay-link": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Make a new payment link for a booking waiting for payment (the old one stops working).",
+        "operationId": "new_pay_link",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithPayLink"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_HANDLED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/bookings/{id}/payments": {
       "post": {
         "tags": [
@@ -1309,7 +1350,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Booking"
+                  "$ref": "#/components/schemas/WithPayLink"
                 }
               }
             }
@@ -1608,6 +1649,137 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/admin/coupons": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CouponDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouponBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouponDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CODE_TAKEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/coupons/{id}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Change a coupon. Bookings that already use it keep the discount they got.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouponBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouponDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CODE_TAKEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Delete a coupon. Bookings that used it keep the code and discount on record.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
         }
       }
     },
@@ -2267,6 +2439,45 @@
         }
       }
     },
+    "/api/admin/settings/bkash-qr": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Upload (or remove) the bKash QR shown to guests on the payment page.",
+        "operationId": "put_bkash_qr",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QrBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -2771,6 +2982,75 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pay/{reference}/coupon": {
+      "post": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Apply a coupon code before paying (or remove it by sending no code). The new amounts are\nworked out on the server. Only while the booking is waiting for payment.",
+        "operationId": "coupon",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouponBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayInfo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_HANDLED or PAYMENT_WINDOW_CLOSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "COUPON_INVALID",
             "content": {
               "application/json": {
                 "schema": {
@@ -3598,7 +3878,8 @@
           "depositAmount",
           "balanceAmount",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "discountAmount"
         ],
         "properties": {
           "approvalExpiresAt": {
@@ -3653,6 +3934,13 @@
             ],
             "format": "date-time"
           },
+          "couponCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Coupon the guest applied (already taken off the total)"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -3664,6 +3952,11 @@
             "type": "integer",
             "format": "int64",
             "description": "Paid first (20% for stays of 7+ nights, otherwise the full total)"
+          },
+          "discountAmount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Taka taken off by the coupon; total_amount + discount_amount is the price before it"
           },
           "guestEmail": {
             "type": "string"
@@ -4402,6 +4695,85 @@
             "type": "integer",
             "format": "int64",
             "description": "New requests waiting for approve / reject"
+          }
+        }
+      },
+      "CouponBody": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The code to apply; leave out to remove the current one"
+          },
+          "t": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Secret from the payment link (not needed when signed in as the booking's guest)"
+          }
+        }
+      },
+      "CouponDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "kind",
+          "value",
+          "uses",
+          "active",
+          "note",
+          "createdAt"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "PERCENT | AMOUNT"
+          },
+          "maxUses": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "note": {
+            "type": "string"
+          },
+          "uses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bookings holding the code that were not rejected or cancelled"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Percent (1-100) or whole taka"
           }
         }
       },
@@ -5148,6 +5520,8 @@
           "nights",
           "guests",
           "totalAmount",
+          "originalAmount",
+          "discountAmount",
           "depositAmount",
           "balanceAmount",
           "bkashNumber",
@@ -5163,6 +5537,13 @@
           "bkashNumber": {
             "type": "string"
           },
+          "bkashQr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The host's bKash QR as a `data:` URL, if one was uploaded"
+          },
           "checkIn": {
             "type": "string",
             "format": "date"
@@ -5171,10 +5552,21 @@
             "type": "string",
             "format": "date"
           },
+          "couponCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "depositAmount": {
             "type": "integer",
             "format": "int64",
             "description": "Pay this now"
+          },
+          "discountAmount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Taka taken off by the coupon"
           },
           "guestName": {
             "type": "string"
@@ -5189,6 +5581,11 @@
           "nights": {
             "type": "integer",
             "format": "int32"
+          },
+          "originalAmount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Price before the coupon (equals total_amount when there is none)"
           },
           "paymentExpiresAt": {
             "type": [
@@ -5967,6 +6364,18 @@
           }
         }
       },
+      "QrBody": {
+        "type": "object",
+        "properties": {
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The QR image: base64 or a `data:image/...;base64,` URL (JPEG, PNG or WebP, max 2 MB).\nEmpty or missing removes it."
+          }
+        }
+      },
       "QueueItem": {
         "type": "object",
         "required": [
@@ -5985,6 +6394,7 @@
           "totalAmount",
           "depositAmount",
           "balanceAmount",
+          "discountAmount",
           "createdAt",
           "amountPaid",
           "availability",
@@ -6039,11 +6449,22 @@
             },
             "description": "What it clashes with"
           },
+          "couponCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Coupon the guest applied (already taken off the total)"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
           },
           "depositAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "discountAmount": {
             "type": "integer",
             "format": "int64"
           },
@@ -6256,6 +6677,13 @@
           "bkashNumber": {
             "type": "string",
             "description": "bKash number guests send money to (shown on the payment page)"
+          },
+          "bkashQr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Read only: the uploaded bKash QR as a `data:` URL (change it with PUT /api/admin/settings/bkash-qr)"
           },
           "businessName": {
             "type": "string"
@@ -6602,6 +7030,25 @@
             "type": "string"
           }
         }
+      },
+      "WithPayLink": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Booking"
+          },
+          {
+            "type": "object",
+            "required": [
+              "payLink"
+            ],
+            "properties": {
+              "payLink": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "A booking plus the guest's payment link, returned once when the link is made, so the host\ncan also send it by WhatsApp (only its hash is stored, so it can't be shown again later)."
       }
     }
   },

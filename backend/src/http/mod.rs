@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod admin_bookings;
+pub mod admin_coupons;
 pub mod admin_flow;
 pub mod admin_misc;
 pub mod admin_notify;
@@ -48,7 +49,7 @@ use crate::state::AppState;
         admin_properties::sync_logs,
         admin_flow::counts, admin_flow::inbox, admin_flow::payments_to_verify, admin_flow::checkins, admin_flow::approve, admin_flow::reject,
         admin_flow::verify_payment, admin_flow::reject_payment, admin_flow::balance_received,
-        admin_notify::push_info, admin_notify::subscribe, admin_notify::unsubscribe, admin_notify::test_push, admin_notify::alerts, admin_notify::resolve_alert,
+        admin_notify::push_info, admin_coupons::list, admin_coupons::create, admin_coupons::update, admin_coupons::delete, admin_misc::put_bkash_qr, admin_flow::new_pay_link, pay::coupon, admin_notify::subscribe, admin_notify::unsubscribe, admin_notify::test_push, admin_notify::alerts, admin_notify::resolve_alert,
     ),
     tags(
         (name = "public", description = "Guest-facing endpoints"),
@@ -90,6 +91,7 @@ pub fn router(state: AppState) -> Router {
             "/api/pay/{reference}",
             get(pay::get_pay).post(pay::submit_pay),
         )
+        .route("/api/pay/{reference}/coupon", post(pay::coupon))
         .route("/api/ical/{token}", get(public::ical_export))
         .route("/api/images/{id}", get(public::image))
         // The spec lists admin routes, so it is only served to signed-in administrators.
@@ -167,6 +169,22 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/admin/bookings/{id}/reject-payment",
             post(admin_flow::reject_payment),
+        )
+        .route(
+            "/api/admin/bookings/{id}/pay-link",
+            post(admin_flow::new_pay_link),
+        )
+        .route(
+            "/api/admin/coupons",
+            get(admin_coupons::list).post(admin_coupons::create),
+        )
+        .route(
+            "/api/admin/coupons/{id}",
+            put(admin_coupons::update).delete(admin_coupons::delete),
+        )
+        .route(
+            "/api/admin/settings/bkash-qr",
+            put(m::put_bkash_qr).layer(DefaultBodyLimit::max(3 * 1024 * 1024)),
         )
         .route(
             "/api/admin/bookings/{id}/balance-received",

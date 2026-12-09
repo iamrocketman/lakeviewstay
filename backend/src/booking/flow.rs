@@ -445,3 +445,24 @@ pub async fn record_balance(
     tx.commit().await?;
     Ok((b, due))
 }
+
+/// Replace the guest's payment link (e.g. the email never arrived). Only while waiting for
+/// payment; the old link stops working.
+pub async fn new_pay_link(pool: &PgPool, id: Uuid) -> AppResult<Approved> {
+    let pay_token = new_token();
+    let b: Option<Booking> = sqlx::query_as(concat!(
+        "UPDATE bookings SET pay_token_hash = $2 WHERE id = $1 AND status = 'AWAITING_PAYMENT' RETURNING ",
+        crate::booking_cols!()
+    ))
+    .bind(id)
+    .bind(token_hash(&pay_token))
+    .fetch_optional(pool)
+    .await?;
+    match b {
+        Some(booking) => Ok(Approved { booking, pay_token }),
+        None => {
+            let mut conn = pool.acquire().await?;
+            Err(already_handled(&current_status(&mut conn, id).await?))
+        }
+    }
+}

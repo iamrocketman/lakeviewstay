@@ -38,6 +38,9 @@ pub struct QueueItem {
     pub total_amount: i64,
     pub deposit_amount: i64,
     pub balance_amount: i64,
+    /// Coupon the guest applied (already taken off the total)
+    pub coupon_code: Option<String>,
+    pub discount_amount: i64,
     pub created_at: DateTime<Utc>,
     pub approval_expires_at: Option<DateTime<Utc>>,
     pub payment_expires_at: Option<DateTime<Utc>>,
@@ -75,7 +78,7 @@ pub struct SubmittedPayment {
 macro_rules! queue_select {
     () => {
         "SELECT b.id, b.reference, b.property_id, p.name AS property_name, b.status, b.guest_name, b.guest_phone, b.guest_email,
-                b.check_in, b.check_out, b.nights, b.guests, b.total_amount, b.deposit_amount, b.balance_amount, b.created_at,
+                b.check_in, b.check_out, b.nights, b.guests, b.total_amount, b.deposit_amount, b.balance_amount, b.coupon_code, b.discount_amount, b.created_at,
                 b.approval_expires_at, b.payment_expires_at,
                 (SELECT COALESCE(sum(pm.amount), 0)::bigint FROM payments pm WHERE pm.booking_id = b.id AND pm.review = 'VERIFIED') AS amount_paid
            FROM bookings b JOIN properties p ON p.id = b.property_id "
@@ -277,13 +280,13 @@ async fn log(s: &AppState, u: &AdminUser, action: &str, b: &Booking, details: se
 /// Approve a request: fresh Airbnb check first; if free, hold the dates for 6 hours and
 /// email the guest a payment link.
 #[utoipa::path(post, path = "/api/admin/bookings/{id}/approve", tag = "admin", params(("id" = Uuid, Path)), request_body = ActionBody,
-    responses((status = 200, body = Booking), (status = 409, description = "ALREADY_HANDLED (data.status) or DATES_UNAVAILABLE (data.conflicts)", body = crate::error::ErrorBody)))]
+    responses((status = 200, body = WithPayLink), (status = 409, description = "ALREADY_HANDLED (data.status) or DATES_UNAVAILABLE (data.conflicts)", body = crate::error::ErrorBody)))]
 pub async fn approve(
     State(s): State<AppState>,
     u: AdminUser,
     Path(id): Path<Uuid>,
     ApiJson(body): ApiJson<ActionBody>,
-) -> AppResult<Json<Booking>> {
+) -> AppResult<Json<WithPayLink>> {
     let (bkash, nagad): (String, String) =
         sqlx::query_as("SELECT bkash_number, nagad_number FROM site_settings WHERE id = 1")
             .fetch_one(&s.pool)
@@ -337,6 +340,7 @@ pub async fn approve(
         serde_json::json!({ "paymentExpiresAt": r.booking.payment_expires_at }),
     )
     .await;
+    let link_token = r.pay_token.clone();
     if body.notify.unwrap_or(true) {
         let (pool, m, b, t) = (
             s.pool.clone(),
@@ -346,7 +350,7 @@ pub async fn approve(
         );
         tokio::spawn(async move { crate::notify::payment_requested(&m, &pool, &b, &t).await });
     }
-    Ok(Json(r.booking))
+    Ok(Json(with_link(&s, r.booking, &link_token)))
 }
 
 /// Reject a request that is still waiting for approval.
@@ -401,14 +405,15 @@ pub async fn verify_payment(
 
 /// The payment can't be found: back to waiting for payment, with a fresh 6-hour window.
 #[utoipa::path(post, path = "/api/admin/bookings/{id}/reject-payment", tag = "admin", params(("id" = Uuid, Path)), request_body = ActionBody,
-    responses((status = 200, body = Booking), (status = 409, body = crate::error::ErrorBody)))]
+    responses((status = 200, body = WithPayLink), (status = 409, body = crate::error::ErrorBody)))]
 pub async fn reject_payment(
     State(s): State<AppState>,
     u: AdminUser,
     Path(id): Path<Uuid>,
     ApiJson(body): ApiJson<ActionBody>,
-) -> AppResult<Json<Booking>> {
+) -> AppResult<Json<WithPayLink>> {
     let r = flow::reject_payment(&s.pool, id).await?;
+    let link_token = r.pay_token.clone();
     log(
         &s,
         &u,
@@ -426,7 +431,7 @@ pub async fn reject_payment(
         );
         tokio::spawn(async move { crate::notify::payment_rejected(&m, &pool, &b, &t).await });
     }
-    Ok(Json(r.booking))
+    Ok(Json(with_link(&s, r.booking, &link_token)))
 }
 
 /// Record that the remaining balance was paid (the amount is worked out here).
@@ -452,4 +457,39 @@ pub async fn balance_received(
     )
     .await;
     Ok(Json(b))
+}
+
+/// A booking plus the guest's payment link, returned once when the link is made, so the host
+/// can also send it by WhatsApp (only its hash is stored, so it can't be shown again later).
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WithPayLink {
+    #[serde(flatten)]
+    pub booking: Booking,
+    pub pay_link: String,
+}
+
+fn with_link(s: &AppState, booking: Booking, token: &str) -> WithPayLink {
+    let pay_link = crate::notify::pay_link(&s.mailer.site_url, &booking, token);
+    WithPayLink { booking, pay_link }
+}
+
+/// Make a new payment link for a booking waiting for payment (the old one stops working).
+#[utoipa::path(post, path = "/api/admin/bookings/{id}/pay-link", tag = "admin", params(("id" = Uuid, Path)),
+    responses((status = 200, body = WithPayLink), (status = 409, description = "ALREADY_HANDLED", body = crate::error::ErrorBody)))]
+pub async fn new_pay_link(
+    State(s): State<AppState>,
+    u: AdminUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<WithPayLink>> {
+    let r = flow::new_pay_link(&s.pool, id).await?;
+    log(
+        &s,
+        &u,
+        "booking.pay_link_renewed",
+        &r.booking,
+        serde_json::json!({}),
+    )
+    .await;
+    Ok(Json(with_link(&s, r.booking, &r.pay_token)))
 }

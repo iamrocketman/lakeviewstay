@@ -171,6 +171,15 @@ pub struct SettingsDto {
     /// Extra payment note for guests, e.g. "Use Send Money and put your reference as the note"
     #[serde(default)]
     pub payment_instructions: String,
+    /// Read only: the uploaded bKash QR as a `data:` URL (change it with PUT /api/admin/settings/bkash-qr)
+    #[serde(default)]
+    pub bkash_qr: Option<String>,
+}
+
+macro_rules! qr_sql {
+    () => {
+        "CASE WHEN bkash_qr IS NOT NULL THEN 'data:' || bkash_qr_type || ';base64,' || translate(encode(bkash_qr, 'base64'), E'\\n', '') END AS bkash_qr"
+    };
 }
 
 #[utoipa::path(get, path = "/api/admin/settings", tag = "admin", responses((status = 200, body = SettingsDto)))]
@@ -179,7 +188,7 @@ pub async fn get_settings(
     _u: AdminUser,
 ) -> AppResult<Json<SettingsDto>> {
     Ok(Json(
-        sqlx::query_as("SELECT business_name, phone, whatsapp, email, address, facebook_url, instagram_url, notification_email, bkash_number, nagad_number, payment_instructions FROM site_settings WHERE id = 1")
+        sqlx::query_as(concat!("SELECT business_name, phone, whatsapp, email, address, facebook_url, instagram_url, notification_email, bkash_number, nagad_number, payment_instructions, ", qr_sql!(), " FROM site_settings WHERE id = 1"))
             .fetch_one(&s.pool)
             .await?,
     ))
@@ -239,11 +248,12 @@ pub async fn put_settings(
         500,
     );
     e.finish()?;
-    let r: SettingsDto = sqlx::query_as(
+    let r: SettingsDto = sqlx::query_as(concat!(
         "UPDATE site_settings SET business_name=$1, phone=$2, whatsapp=$3, email=$4, address=$5, facebook_url=$6, instagram_url=$7, notification_email=$8,
                 bkash_number=$9, nagad_number=$10, payment_instructions=$11 WHERE id = 1
-         RETURNING business_name, phone, whatsapp, email, address, facebook_url, instagram_url, notification_email, bkash_number, nagad_number, payment_instructions",
-    )
+         RETURNING business_name, phone, whatsapp, email, address, facebook_url, instagram_url, notification_email, bkash_number, nagad_number, payment_instructions, ",
+        qr_sql!()
+    ))
     .bind(business_name).bind(phone).bind(whatsapp).bind(email).bind(address).bind(facebook_url).bind(instagram_url).bind(notification_email)
     .bind(bkash_number).bind(nagad_number).bind(payment_instructions)
     .fetch_one(&s.pool)
@@ -545,4 +555,76 @@ pub async fn update_user(
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct QrBody {
+    /// The QR image: base64 or a `data:image/...;base64,` URL (JPEG, PNG or WebP, max 2 MB).
+    /// Empty or missing removes it.
+    pub image: Option<String>,
+}
+
+/// Upload (or remove) the bKash QR shown to guests on the payment page.
+#[utoipa::path(put, path = "/api/admin/settings/bkash-qr", tag = "admin", request_body = QrBody,
+    responses((status = 200, body = SettingsDto), (status = 422, body = crate::error::ErrorBody)))]
+pub async fn put_bkash_qr(
+    State(s): State<AppState>,
+    u: AdminUser,
+    ApiJson(b): ApiJson<QrBody>,
+) -> AppResult<Json<SettingsDto>> {
+    u.require_admin()?;
+    let raw = b.image.as_deref().map(str::trim).unwrap_or("");
+    let (bytes, ct) = if raw.is_empty() {
+        (None, None)
+    } else {
+        match decode_qr(raw) {
+            Ok((bytes, ct)) => (Some(bytes), Some(ct)),
+            Err(msg) => {
+                let mut e = Errors::default();
+                e.add("image", msg);
+                return Err(e.finish().unwrap_err());
+            }
+        }
+    };
+    sqlx::query("UPDATE site_settings SET bkash_qr = $1, bkash_qr_type = $2, bkash_qr_updated_at = now() WHERE id = 1")
+        .bind(bytes)
+        .bind(ct)
+        .execute(&s.pool)
+        .await?;
+    audit(
+        &s.pool,
+        Some(u.id),
+        if ct.is_some() {
+            "settings.bkash_qr_uploaded"
+        } else {
+            "settings.bkash_qr_removed"
+        },
+        "SiteSettings",
+        Some("1".into()),
+        None,
+        None,
+    )
+    .await;
+    get_settings(State(s), u).await
+}
+
+fn decode_qr(raw: &str) -> Result<(Vec<u8>, &'static str), &'static str> {
+    use base64::Engine;
+    const MAX: usize = 2 * 1024 * 1024;
+    let b64 = match raw.find(";base64,") {
+        Some(i) if raw.starts_with("data:") => &raw[i + 8..],
+        _ => raw,
+    }
+    .trim();
+    if b64.len() > MAX / 3 * 4 + 8 {
+        return Err("The image is larger than 2 MB");
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|_| "The image could not be read. Please choose it again.")?;
+    if bytes.len() > MAX {
+        return Err("The image is larger than 2 MB");
+    }
+    let ct = crate::images::sniff(&bytes).ok_or("Use a JPEG, PNG or WebP image")?;
+    Ok((bytes, ct))
 }

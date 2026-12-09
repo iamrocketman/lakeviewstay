@@ -54,6 +54,12 @@ export default async function PayPage({ params, searchParams }: PageProps<"/pay/
           {formatDate(info.checkIn)} – {formatDate(info.checkOut)} · {info.nights} night{info.nights > 1 ? "s" : ""} · {info.guests} guest{info.guests > 1 ? "s" : ""}
         </p>
         <dl className="mt-4 space-y-1.5 border-t border-line pt-3 text-sm">
+          {info.discountAmount > 0 && (
+            <>
+              <div className="flex justify-between"><dt className="text-slate">Price</dt><dd className="text-slate line-through">{formatBDT(info.originalAmount)}</dd></div>
+              <div className="flex justify-between text-emerald-700"><dt>Coupon {info.couponCode}</dt><dd className="font-semibold">− {formatBDT(info.discountAmount)}</dd></div>
+            </>
+          )}
           <div className="flex justify-between"><dt className="text-slate">Total</dt><dd className="font-semibold">{formatBDT(info.totalAmount)}</dd></div>
           {info.balanceAmount > 0 ? (
             <>

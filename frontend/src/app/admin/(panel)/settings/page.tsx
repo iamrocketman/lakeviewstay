@@ -8,9 +8,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErrorNote, FieldError, Loading, PageHeader, useAction, useLoad } from "@/components/admin/kit";
 import { api, type Schemas } from "@/lib/client";
+import { QrUpload } from "./QrUpload";
 
 type S = Schemas["SettingsDto"];
-const FIELDS: { k: keyof S; label: string; hint?: string; type?: string }[] = [
+const FIELDS: { k: Exclude<keyof S, "bkashQr">; label: string; hint?: string; type?: string }[] = [
   { k: "businessName", label: "Business name" },
   { k: "phone", label: "Phone (shown on the website)", hint: "e.g. +880 1XXX-XXXXXX" },
   { k: "whatsapp", label: "WhatsApp number", hint: "International format, digits only, e.g. 8801XXXXXXXXX. Leave empty to hide WhatsApp buttons." },
@@ -25,7 +26,7 @@ const FIELDS: { k: keyof S; label: string; hint?: string; type?: string }[] = [
 ];
 
 export default function SettingsPage() {
-  const { data, error } = useLoad<S>("/api/admin/settings");
+  const { data, error, setData } = useLoad<S>("/api/admin/settings");
   const act = useAction();
   const [saved, setSaved] = useState(false);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -49,6 +50,7 @@ export default function SettingsPage() {
                   <Input id={k} name={k} type={type ?? "text"} defaultValue={data[k]} />
                   {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
                   <FieldError e={act.fieldErrors} name={k} />
+                  {k === "bkashNumber" && <QrUpload value={data.bkashQr ?? null} onChange={setData} />}
                 </div>
               ))}
               <ErrorNote>{act.error}</ErrorNote>
