@@ -41,8 +41,7 @@ pub async fn run(pool: &PgPool) -> anyhow::Result<()> {
     }
     println!("✓ {} amenities", AMENITIES.len());
 
-    let rules = vec![
-        "PLACEHOLDER — replace with your real house rules".to_string(),
+    let rules: Vec<String> = vec![
         "No smoking inside the apartment".into(),
         "No parties or events".into(),
         "Please respect neighbours: quiet hours 10 PM – 7 AM".into(),
