@@ -43,7 +43,6 @@ export function PropertyCard({
           <div className="absolute left-3 top-3 flex gap-2">
             {available === true && <span className="badge bg-white/95 text-emerald-700 shadow">Available for your dates</span>}
             {available === false && <span className="badge bg-white/95 text-brand shadow">Not available for your dates</span>}
-            {p.isPlaceholder && <span className="badge bg-amber-100 text-amber-800">Details coming soon</span>}
           </div>
         </div>
       </Link>
