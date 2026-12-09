@@ -5,6 +5,7 @@ import { Bath, BedDouble, ChevronLeft, Clock, DoorOpen, Info, MapPin, Star, User
 import { AmenityIcon } from "@/components/icons";
 import { BookingWidget } from "@/components/site/BookingWidget";
 import { Gallery } from "@/components/site/Gallery";
+import { RichDescription } from "@/components/site/RichDescription";
 import { apiGetOrNull, type PropertyDetail } from "@/lib/api";
 import { formatDate } from "@/lib/dates";
 import { formatBDT } from "@/lib/pricing";
@@ -100,7 +101,7 @@ export default async function PropertyPage({ params, searchParams }: PageProps<"
             <section aria-labelledby="about-h">
               <h2 id="about-h" className="text-2xl font-bold">About this apartment</h2>
               {p.summary && <p className="mt-3 text-lg text-charcoal/80">{p.summary}</p>}
-              {p.description && <div className="mt-3 whitespace-pre-line leading-relaxed text-charcoal/75">{p.description}</div>}
+              {p.description && <RichDescription text={p.description} />}
             </section>
           )}
 
