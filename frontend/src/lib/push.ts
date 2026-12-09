@@ -66,7 +66,11 @@ export async function enablePush(publicKey: string): Promise<PushInfo> {
     await sub.unsubscribe();
     sub = null;
   }
-  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  try {
+    sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  } catch (e) {
+    throw new Error(await subscribeHelp(e));
+  }
   const j = sub.toJSON();
   return api<PushInfo>("/api/admin/push/subscribe", { json: { endpoint: j.endpoint, keys: j.keys, device: deviceName() } });
 }
@@ -88,4 +92,13 @@ function equal(a: Uint8Array, b: Uint8Array) {
 export async function endpointTag(endpoint: string) {
   const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint)));
   return Array.from(h.slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Turn the browser's terse push-service error into steps the host can follow. */
+async function subscribeHelp(e: unknown): Promise<string> {
+  const brave = await (navigator as Navigator & { brave?: { isBrave(): Promise<boolean> } }).brave?.isBrave().catch(() => false);
+  if (brave)
+    return "Brave blocks push notifications by default. Open brave://settings/privacy, turn on \"Use Google services for push messaging\", restart Brave, then try again.";
+  const msg = e instanceof Error ? e.message : "";
+  return `This browser's push service did not respond${msg ? ` (${msg})` : ""}. Check your connection and try again, or use Chrome, Edge, Firefox or Safari.`;
 }
