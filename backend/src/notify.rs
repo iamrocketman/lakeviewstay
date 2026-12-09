@@ -450,14 +450,14 @@ pub async fn payment_requested(m: &Mailer, pool: &PgPool, b: &Booking, token: &s
     let (html, text) = layout_rows_button(
         "Your dates are available. Please pay to confirm.",
         &format!(
-            "Hello {}, we have approved your request for {}. We are holding the dates for you. Send {} by bKash or Nagad, then open the link below and enter your transaction ID (TrxID). {}",
+            "Hello {}, we have approved your request for {}. We are holding the dates for you. Open the link below to pay {} by bKash or Nagad (you can apply a coupon code there first), then enter your transaction ID (TrxID) on the same page. {}",
             b.guest_name,
             p.name,
             bdt(b.deposit_amount),
             to.instructions
         ),
         &r,
-        "Enter payment details",
+        "Pay now",
         &pay_link(&m.site_url, b, token),
         &format!(
             "If we don't receive payment in time, the dates are released.{}",
