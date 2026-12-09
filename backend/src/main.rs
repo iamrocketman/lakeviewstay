@@ -6,6 +6,7 @@
 //!   lakeviewstay-api create-admin    create/reset an admin from ADMIN_EMAIL / ADMIN_PASSWORD
 //!   lakeviewstay-api sync            run one calendar sync and exit
 //!   lakeviewstay-api openapi         print the OpenAPI document
+//!   lakeviewstay-api vapid-keys      print a new key pair for push notifications
 
 use std::sync::Arc;
 
@@ -38,6 +39,14 @@ async fn main() -> anyhow::Result<()> {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "serve".into());
     if cmd == "openapi" {
         println!("{}", http::ApiDoc::openapi().to_pretty_json()?);
+        return Ok(());
+    }
+    if cmd == "vapid-keys" {
+        // Printed once for the operator to copy into the environment; never logged.
+        let (public, private) = lakeviewstay_api::webpush::Vapid::generate();
+        println!(
+            "VAPID_PUBLIC_KEY={public}\nVAPID_PRIVATE_KEY={private}\nVAPID_SUBJECT=mailto:you@example.com"
+        );
         return Ok(());
     }
 
@@ -94,7 +103,7 @@ async fn main() -> anyhow::Result<()> {
                 feeds: feeds.clone(),
                 mailer: Arc::new(Mailer::new(&cfg)),
             };
-            lakeviewstay_api::notify::spawn_expiry_notices(pool.clone(), state.mailer.clone());
+            lakeviewstay_api::outbox::spawn_worker(pool.clone(), state.mailer.clone());
             if std::env::var("DISABLE_SCHEDULER")
                 .map(|v| v != "1")
                 .unwrap_or(true)

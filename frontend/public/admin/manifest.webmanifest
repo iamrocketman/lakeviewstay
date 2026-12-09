@@ -1,0 +1,15 @@
+{
+  "name": "Lakeview Stay Admin",
+  "short_name": "Lakeview Admin",
+  "description": "Booking requests, payments and alerts for Lakeview Stay hosts.",
+  "id": "/admin",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "background_color": "#F8F4EC",
+  "theme_color": "#202020",
+  "icons": [
+    { "src": "/admin/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/admin/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

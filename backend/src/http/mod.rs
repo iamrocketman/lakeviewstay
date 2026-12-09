@@ -4,6 +4,7 @@ pub mod account;
 pub mod admin_bookings;
 pub mod admin_flow;
 pub mod admin_misc;
+pub mod admin_notify;
 pub mod admin_properties;
 pub mod auth_routes;
 pub mod dto;
@@ -47,6 +48,7 @@ use crate::state::AppState;
         admin_properties::sync_logs,
         admin_flow::counts, admin_flow::inbox, admin_flow::payments_to_verify, admin_flow::checkins, admin_flow::approve, admin_flow::reject,
         admin_flow::verify_payment, admin_flow::reject_payment, admin_flow::balance_received,
+        admin_notify::push_info, admin_notify::subscribe, admin_notify::unsubscribe, admin_notify::test_push, admin_notify::alerts, admin_notify::resolve_alert,
     ),
     tags(
         (name = "public", description = "Guest-facing endpoints"),
@@ -171,6 +173,18 @@ pub fn router(state: AppState) -> Router {
             post(admin_flow::balance_received),
         )
         .route("/api/admin/counts", get(admin_flow::counts))
+        .route("/api/admin/push", get(admin_notify::push_info))
+        .route("/api/admin/push/subscribe", post(admin_notify::subscribe))
+        .route(
+            "/api/admin/push/unsubscribe",
+            post(admin_notify::unsubscribe),
+        )
+        .route("/api/admin/push/test", post(admin_notify::test_push))
+        .route("/api/admin/alerts", get(admin_notify::alerts))
+        .route(
+            "/api/admin/alerts/{id}/resolve",
+            post(admin_notify::resolve_alert),
+        )
         .route("/api/admin/inbox", get(admin_flow::inbox))
         .route(
             "/api/admin/payments-to-verify",

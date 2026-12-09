@@ -36,7 +36,7 @@ pub struct SyncResult {
 
 /// Imported events that look like real reservations (vs. "Not available" blocks, which
 /// include Airbnb's echo of our own export).
-fn looks_like_reservation(summary: &str) -> bool {
+pub(crate) fn looks_like_reservation(summary: &str) -> bool {
     let s = summary.to_ascii_lowercase();
     s.contains("reserved")
         || s.contains("reservation")

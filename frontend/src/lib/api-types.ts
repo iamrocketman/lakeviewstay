@@ -209,6 +209,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/alerts/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resolve_alert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/amenities": {
         parameters: {
             query?: never;
@@ -764,6 +796,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["push_info"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/push/subscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register this browser for notifications (replaces an earlier registration of the same endpoint). */
+        post: operations["subscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/push/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test notification to the signed-in user's devices. */
+        post: operations["test_push"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/push/unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["unsubscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/reviews": {
         parameters: {
             query?: never;
@@ -1222,6 +1320,21 @@ export interface components {
             /** @description ADMIN or STAFF */
             role: string;
         };
+        AlertDto: {
+            /** Format: uuid */
+            bookingId?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            /** @description AIRBNB_CLASH | CALENDAR_SYNC_FAILING | NOTIFICATION_FAILED | REQUEST_EXPIRED */
+            kind: string;
+            message: string;
+            /** Format: date-time */
+            resolvedAt?: string | null;
+            resolvedBy?: string | null;
+            title: string;
+        };
         AmenityBody: {
             category?: string | null;
             icon?: string | null;
@@ -1544,9 +1657,19 @@ export interface components {
             balancesDue: number;
             /**
              * Format: date-time
+             * @description Newest guest payment report waiting for verification
+             */
+            latestPaymentAt?: string | null;
+            /**
+             * Format: date-time
              * @description Newest request time, so an open page can tell a new one arrived
              */
             latestRequestAt?: string | null;
+            /**
+             * Format: int64
+             * @description Unresolved alerts (possible double bookings, sync problems, failed notifications)
+             */
+            openAlerts: number;
             /**
              * Format: int64
              * @description Guest payments waiting for verification
@@ -2033,6 +2156,32 @@ export interface components {
             phone: string;
             whatsapp: string;
         };
+        PushDevice: {
+            /** Format: date-time */
+            createdAt: string;
+            device: string;
+            /**
+             * @description First 16 hex chars of SHA-256(endpoint): lets a browser recognise its own entry
+             *     without the API handing out endpoints.
+             */
+            endpointTag: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            lastUsedAt?: string | null;
+        };
+        PushInfo: {
+            /** @description False when the server has no VAPID keys (push unavailable) */
+            configured: boolean;
+            /** @description Devices of the signed-in user that receive notifications */
+            devices: components["schemas"]["PushDevice"][];
+            /** @description applicationServerKey for PushManager.subscribe */
+            publicKey?: string | null;
+        };
+        PushTestResult: {
+            /** @description Devices a test notification was queued for */
+            queued: number;
+        };
         QueueItem: {
             /**
              * Format: int64
@@ -2158,6 +2307,17 @@ export interface components {
             senderNumber?: string | null;
             trxId?: string | null;
         };
+        SubscribeBody: {
+            /** @description Short label such as "iPhone" (shown in the device list) */
+            device?: string | null;
+            /** @description PushSubscription.endpoint */
+            endpoint: string;
+            keys: components["schemas"]["SubscriptionKeys"];
+        };
+        SubscriptionKeys: {
+            auth: string;
+            p256dh: string;
+        };
         SyncLogDto: {
             /** Format: int32 */
             added: number;
@@ -2190,6 +2350,12 @@ export interface components {
             removed: number;
             /** Format: int32 */
             updated: number;
+        };
+        UnsubscribeBody: {
+            /** @description Either the endpoint of this browser, or the id of one of your devices */
+            endpoint?: string | null;
+            /** Format: uuid */
+            id?: string | null;
         };
         UserBody: {
             email: string;
@@ -2655,6 +2821,57 @@ export interface operations {
                 };
             };
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    alerts: {
+        parameters: {
+            query?: {
+                /** @description Include resolved alerts (default false) */
+                all?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDto"][];
+                };
+            };
+        };
+    };
+    resolve_alert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDto"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3645,6 +3862,98 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    push_info: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushInfo"];
+                };
+            };
+        };
+    };
+    subscribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscribeBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushInfo"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    test_push: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushTestResult"];
+                };
+            };
+        };
+    };
+    unsubscribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnsubscribeBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushInfo"];
+                };
             };
         };
     };

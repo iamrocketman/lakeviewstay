@@ -11,9 +11,12 @@ export function usePoll(reload: () => void, ms = 15_000) {
     const id = setInterval(() => document.visibilityState === "visible" && reload(), ms);
     const onShow = () => document.visibilityState === "visible" && reload();
     document.addEventListener("visibilitychange", onShow);
+    // the nav's watcher saw new work: refresh now rather than at the next tick
+    window.addEventListener("admin:new", reload);
     return () => {
       clearInterval(id);
       document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("admin:new", reload);
     };
   }, [reload, ms]);
 }

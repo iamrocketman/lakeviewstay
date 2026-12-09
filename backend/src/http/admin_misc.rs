@@ -527,6 +527,11 @@ pub async fn update_user(
             .bind(id)
             .execute(&mut *tx)
             .await?;
+        // A removed co-host must stop getting guest details on their phone.
+        sqlx::query("DELETE FROM push_subscriptions WHERE user_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
     }
     tx.commit().await?;
     audit(

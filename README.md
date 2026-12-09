@@ -75,6 +75,16 @@ PENDING_APPROVAL --approve--> AWAITING_PAYMENT --guest submits TrxID--> PAYMENT_
 - The payment link secret is stored only as a hash, sent to the API in the `X-Pay-Token` header (never in an API URL), and replaced when a payment is rejected. Signed-in guests can also pay from their account.
 - Both admin roles can handle bookings; only ADMIN can change settings, users and payment numbers.
 
+### Notifications and alerts
+
+- **Outbox:** every email and push is first written to `notification_outbox` with an event-specific dedupe key (so a retried request or a second click never sends twice), then sent at once. A worker runs every 30 seconds: it claims due rows with `FOR UPDATE SKIP LOCKED` and a 2-minute lease (safe with several replicas), retries failures after 1 min, 5 min, 30 min and then every 2 h, and after **5 failures** marks the row DEAD and raises a `NOTIFICATION_FAILED` alert. Message content is erased once a row is finished, and finished rows are deleted after 30 days.
+- **Web Push** (no third-party push service): the API signs with VAPID (ES256) and encrypts each message itself (RFC 8291 `aes128gcm`, checked against the RFC test vector). Hosts turn it on per device in **Admin -> Account**; subscriptions are only accepted for the real push services (Google, Mozilla, Apple, Microsoft), are removed when the push service says they are gone, and are deleted when a user is deactivated. Lock-screen text carries the reference and first name only. Endpoints and keys are never logged.
+- **Installable admin:** `/admin` is a small PWA (`public/admin/manifest.webmanifest` and `sw.js`, scope `/admin`). **iPhone needs it added to the Home Screen** before it can receive notifications; the admin shows how in Safari.
+- **Hosts are told** about new requests and payments to verify (push and email), get a reminder push after a request has waited **2 h** and **12 h**, and the guest gets one email reminder when less than 2 h of the payment window is left.
+- **Requests expire after 24 h** without an answer: the booking becomes REJECTED, the guest is told "we could not reply in time", and a `REQUEST_EXPIRED` alert is raised. (This window is a business choice: `approval_expires_at`, set when the request is made.)
+- **Alerts** (`/admin/alerts`, with a count in the menu): `AIRBNB_CLASH` (an Airbnb reservation overlaps dates held for a website guest), `CALENDAR_SYNC_FAILING` (no successful Airbnb read for 3 h), `NOTIFICATION_FAILED` and `REQUEST_EXPIRED`. Each is raised once and pushed and emailed to hosts; resolving is recorded with who did it.
+- **Open admin pages** check for new work every 10 seconds, play a short chime (mute in the menu) and show a banner when a new request, payment or alert arrives. Nothing plays on the first load.
+
 ### Airbnb calendar sync (iCal)
 
 - **Import:** per property, paste Airbnb's *Export calendar* URL in Admin → Properties → Calendar sync.
@@ -139,6 +149,9 @@ Migrations are in `backend/migrations/` and are applied automatically on server 
 | `audit_logs` | Logins and every admin change |
 | `site_settings` | Contact details (phone, WhatsApp, email, address, social links, notification email) |
 | `rate_limits` | Fixed-window counters |
+| `notification_outbox` | Emails and pushes to send: dedupe key, status (PENDING / SENDING / FAILED / SENT / DEAD / SKIPPED), attempts, next attempt, lease; content cleared when finished |
+| `push_subscriptions` | Admin devices for Web Push (endpoint, keys, device name, last used) |
+| `admin_alerts` | Problems for a host to resolve (kind, message, booking, dedupe key, resolved by) |
 
 ## Configuration
 
@@ -158,6 +171,7 @@ Migrations are in `backend/migrations/` and are applied automatically on server 
 | `RESEND_API_KEY`, `EMAIL_FROM` | | Enables email through [Resend](https://resend.com); without them emails are skipped and logged |
 | `ADMIN_NOTIFY_EMAILS` | | Comma-separated host addresses for new requests and payments to verify (added to the address in Admin → Settings) |
 | `ADMIN_NOTIFICATION_EMAIL` | | Older single-address form of the above; still read |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | prod | Web Push keys for admin notifications. Create once with `lakeviewstay-api vapid-keys`; the subject is a `mailto:` or `https:` contact. Changing the pair means every device has to turn notifications on again. Without them push is off and email still works |
 | `DB_MAX_CONNECTIONS`, `PORT`, `RUST_LOG`, `LOG_FORMAT` | | Default 10, 8080, info, text (use `json` in production) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | | Only read by `lakeviewstay-api create-admin` |
 
@@ -219,7 +233,9 @@ cd backend
 fly launch --no-deploy --copy-config      # pick an app name; update `app` in fly.toml
 fly secrets set DATABASE_URL='postgres://…neon.tech/…?sslmode=require' \
   SITE_URL='https://your-domain.com' COOKIE_SECURE=true \
-  RESEND_API_KEY='…' EMAIL_FROM='Lakeview Stay <bookings@your-domain.com>'
+  RESEND_API_KEY='…' EMAIL_FROM='Lakeview Stay <bookings@your-domain.com>' \
+  VAPID_PUBLIC_KEY='…' VAPID_PRIVATE_KEY='…' VAPID_SUBJECT='mailto:you@your-domain.com'
+# VAPID keys: run `cargo run -- vapid-keys` locally once and keep them
 fly deploy
 fly ssh console -C "lakeviewstay-api seed"                 # once
 fly ssh console -C "sh -c 'ADMIN_EMAIL=you@… ADMIN_PASSWORD=… lakeviewstay-api create-admin'"
@@ -258,6 +274,7 @@ Health check: `GET /healthz` returns `{"status":"ok","database":true}`.
   - Property CRUD with amenities; photo upload, reorder, alt text and delete.
   - Calendar connections with sync now, pause, logs, export link and token rotation.
   - Reviews, contact settings, users and roles, audit log, change password.
+  - Notifications: Web Push to phones and computers (installable admin app), host reminders, alerts page, and a 10-second live refresh with chime and banner. Emails and pushes go through a retrying outbox.
 - **Platform:** OpenAPI spec, typed frontend client, Docker image, Fly and Railway configs, structured JSON logs and request IDs, graceful shutdown.
 
 ## Limitations and notes

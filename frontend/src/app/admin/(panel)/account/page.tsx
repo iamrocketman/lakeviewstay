@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ErrorNote, FieldError, PageHeader, useAction } from "@/components/admin/kit";
 import { api } from "@/lib/client";
+import { NotificationsCard } from "@/components/admin/NotificationsCard";
 
 export default function AccountPage() {
   const act = useAction();
@@ -22,10 +23,13 @@ export default function AccountPage() {
     }
   }
   return (
-    <div className="max-w-md">
-      <PageHeader title="Change password" description="Other signed-in sessions are signed out." />
+    <div className="max-w-xl space-y-6">
+      <PageHeader title="Account" description="Notifications for your devices, and your password." />
+      <NotificationsCard />
       <Card>
         <CardContent>
+          <h2 className="font-bold">Change password</h2>
+          <p className="mb-4 text-sm text-muted-foreground">Other signed-in sessions are signed out.</p>
           <form onSubmit={submit} className="space-y-4">
             <div className="space-y-1.5"><Label htmlFor="cp">Current password</Label><Input id="cp" name="currentPassword" type="password" required autoComplete="current-password" /><FieldError e={act.fieldErrors} name="currentPassword" /></div>
             <div className="space-y-1.5"><Label htmlFor="np">New password (min 12 characters)</Label><Input id="np" name="newPassword" type="password" minLength={12} required autoComplete="new-password" /><FieldError e={act.fieldErrors} name="newPassword" /></div>

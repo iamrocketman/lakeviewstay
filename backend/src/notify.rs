@@ -2,14 +2,17 @@
 //! EMAIL_FROM are not configured, emails are skipped with a warning — booking requests are
 //! always stored and visible in the admin dashboard regardless.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
 use sqlx::PgPool;
+use uuid::Uuid;
 
 use crate::booking::service::Booking;
 use crate::config::Config;
+use crate::webpush::{self, Vapid};
 
 /// An email recorded instead of sent (tests).
 #[derive(Debug, Clone)]
@@ -19,22 +22,56 @@ pub struct SentEmail {
     pub text: String,
 }
 
+/// A push recorded instead of sent (tests).
+#[derive(Debug, Clone)]
+pub struct SentPush {
+    pub subscription_endpoint: String,
+    pub payload: serde_json::Value,
+}
+
+/// What happened to one delivery attempt.
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    Sent,
+    /// Not configured here (no Resend key / no VAPID keys): nothing to retry
+    Skipped(String),
+    /// Worth retrying later
+    Failed(String),
+    /// Push subscription no longer exists
+    Gone,
+}
+
+/// Delivery transport for email (Resend) and Web Push. Everything booking-related is queued
+/// in the outbox first (see `crate::outbox`), which calls these methods.
 pub struct Mailer {
     client: reqwest::Client,
     api_key: Option<String>,
     from: Option<String>,
-    site_url: String,
+    pub site_url: String,
     /// Local development only (COOKIE_SECURE=false): when email isn't configured, write the
     /// message text (including account links) to the log so sign-up can be tested.
     dev_log: bool,
     outbox: Option<Arc<Mutex<Vec<SentEmail>>>>,
+    pushes: Option<Arc<Mutex<Vec<SentPush>>>>,
+    /// Tests: make the next N deliveries fail
+    fail_next: Arc<AtomicU32>,
+    pub vapid: Option<Arc<Vapid>>,
 }
 
 impl Mailer {
     pub fn new(cfg: &Config) -> Self {
+        let vapid = match Vapid::from_env() {
+            None => None,
+            Some(Ok(v)) => Some(Arc::new(v)),
+            Some(Err(e)) => {
+                tracing::error!(error = %e, "VAPID keys are invalid; push notifications are disabled");
+                None
+            }
+        };
         Mailer {
             client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("client"),
             api_key: cfg.resend_api_key.clone(),
@@ -42,6 +79,9 @@ impl Mailer {
             site_url: cfg.site_url.trim_end_matches('/').to_string(),
             dev_log: !cfg.cookie_secure,
             outbox: None,
+            pushes: None,
+            fail_next: Arc::new(AtomicU32::new(0)),
+            vapid,
         }
     }
 
@@ -53,12 +93,17 @@ impl Mailer {
             site_url: String::new(),
             dev_log: false,
             outbox: None,
+            pushes: None,
+            fail_next: Arc::new(AtomicU32::new(0)),
+            vapid: None,
         }
     }
 
     /// Records every email in memory instead of sending it (tests).
     pub fn capturing(site_url: &str) -> (Self, Arc<Mutex<Vec<SentEmail>>>) {
         let outbox = Arc::new(Mutex::new(Vec::new()));
+        let (public, private) = Vapid::generate();
+        let _ = public;
         let m = Mailer {
             client: reqwest::Client::new(),
             api_key: None,
@@ -66,25 +111,52 @@ impl Mailer {
             site_url: site_url.to_string(),
             dev_log: false,
             outbox: Some(outbox.clone()),
+            pushes: Some(Arc::new(Mutex::new(Vec::new()))),
+            fail_next: Arc::new(AtomicU32::new(0)),
+            vapid: Some(Arc::new(
+                Vapid::new(&private, "mailto:test@example.com").unwrap(),
+            )),
         };
         (m, outbox)
     }
 
-    async fn send(
+    /// Tests: pushes recorded by a capturing mailer.
+    pub fn captured_pushes(&self) -> Vec<SentPush> {
+        self.pushes
+            .as_ref()
+            .map(|p| p.lock().unwrap().clone())
+            .unwrap_or_default()
+    }
+
+    /// Tests: make the next `n` deliveries fail.
+    pub fn fail_next(&self, n: u32) {
+        self.fail_next.store(n, Ordering::SeqCst);
+    }
+
+    fn should_fail(&self) -> bool {
+        self.fail_next
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+    }
+
+    pub async fn deliver_email(
         &self,
         to: &str,
         subject: &str,
-        html: String,
-        text: String,
+        html: &str,
+        text: &str,
         reply_to: Option<&str>,
-    ) {
+    ) -> Outcome {
         if let Some(outbox) = &self.outbox {
+            if self.should_fail() {
+                return Outcome::Failed("test failure".into());
+            }
             outbox.lock().unwrap().push(SentEmail {
                 to: to.to_string(),
                 subject: subject.to_string(),
-                text,
+                text: text.to_string(),
             });
-            return;
+            return Outcome::Sent;
         }
         let (Some(key), Some(from)) = (&self.api_key, &self.from) else {
             if self.dev_log {
@@ -99,7 +171,7 @@ impl Mailer {
                     "email not configured (RESEND_API_KEY/EMAIL_FROM); skipped"
                 );
             }
-            return;
+            return Outcome::Skipped("email not configured".into());
         };
         let mut body =
             json!({ "from": from, "to": [to], "subject": subject, "html": html, "text": text });
@@ -114,14 +186,112 @@ impl Mailer {
             .send()
             .await
         {
-            Ok(r) if r.status().is_success() => {}
-            Ok(r) => tracing::error!(status = %r.status(), subject, "email send failed"),
-            Err(e) => tracing::error!(error = %e, subject, "email send failed"),
+            Ok(r) if r.status().is_success() => Outcome::Sent,
+            Ok(r) => Outcome::Failed(format!("Resend returned {}", r.status())),
+            Err(e) => Outcome::Failed(format!("network: {}", e.without_url())),
+        }
+    }
+
+    pub async fn deliver_push(
+        &self,
+        endpoint: &str,
+        p256dh: &str,
+        auth: &str,
+        payload: &serde_json::Value,
+    ) -> Outcome {
+        let Some(vapid) = &self.vapid else {
+            return Outcome::Skipped("push not configured".into());
+        };
+        if let Some(p) = &self.pushes {
+            if self.should_fail() {
+                return Outcome::Failed("test failure".into());
+            }
+            if endpoint.contains("gone") {
+                return Outcome::Gone;
+            }
+            p.lock().unwrap().push(SentPush {
+                subscription_endpoint: endpoint.to_string(),
+                payload: payload.clone(),
+            });
+            return Outcome::Sent;
+        }
+        match webpush::send(
+            &self.client,
+            vapid,
+            endpoint,
+            p256dh,
+            auth,
+            payload.to_string().as_bytes(),
+            24 * 3600,
+        )
+        .await
+        {
+            Ok(()) => Outcome::Sent,
+            Err(webpush::PushError::Gone) => Outcome::Gone,
+            Err(webpush::PushError::Failed(e)) => Outcome::Failed(e),
+        }
+    }
+
+    /// Direct send without the outbox: only for account emails (verify / reset), which carry
+    /// short-lived secrets and which the guest can simply request again.
+    async fn send(
+        &self,
+        to: &str,
+        subject: &str,
+        html: String,
+        text: String,
+        reply_to: Option<&str>,
+    ) {
+        if let Outcome::Failed(e) = self
+            .deliver_email(to, subject, &html, &text, reply_to)
+            .await
+        {
+            tracing::error!(error = %e, subject, "email send failed");
         }
     }
 }
 
-fn esc(s: &str) -> String {
+/// Queue a booking email in the outbox and try to deliver it now.
+#[allow(clippy::too_many_arguments)]
+async fn queue(
+    m: &Mailer,
+    pool: &PgPool,
+    key: String,
+    kind: &str,
+    to: &str,
+    subject: &str,
+    html: String,
+    text: String,
+    reply_to: Option<&str>,
+    booking: Option<Uuid>,
+) {
+    let id = crate::outbox::enqueue_email(
+        pool,
+        &crate::outbox::Email {
+            key: &key,
+            kind,
+            to,
+            subject,
+            html: &html,
+            text: &text,
+            reply_to,
+            booking_id: booking,
+            is_alert: false,
+        },
+    )
+    .await;
+    match id {
+        Ok(Some(id)) => crate::outbox::deliver(pool, m, id).await,
+        Ok(None) => {}
+        Err(e) => tracing::error!(error = %e, kind, "could not queue email"),
+    }
+}
+
+fn short_hash(token: &str) -> String {
+    crate::auth::token_hash(token)[..16].to_string()
+}
+
+pub fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -298,12 +468,17 @@ pub async fn payment_requested(m: &Mailer, pool: &PgPool, b: &Booking, token: &s
             }
         ),
     );
-    m.send(
+    queue(
+        m,
+        pool,
+        format!("pay_requested:{}:{}", b.id, short_hash(token)),
+        "payment_requested",
         &b.guest_email,
         &format!("Payment needed to confirm {}", b.reference),
         html,
         text,
         Some(&c.email),
+        Some(b.id),
     )
     .await;
 }
@@ -331,12 +506,17 @@ pub async fn booking_rejected(m: &Mailer, pool: &PgPool, b: &Booking) {
             m.site_url
         ),
     );
-    m.send(
+    queue(
+        m,
+        pool,
+        format!("rejected:{}", b.id),
+        "booking_rejected",
         &b.guest_email,
         &format!("Booking request not accepted – {}", b.reference),
         html,
         text,
         Some(&c.email),
+        Some(b.id),
     )
     .await;
 }
@@ -353,6 +533,23 @@ pub async fn payment_submitted(
     let Some(p) = prop_info(pool, b).await else {
         return;
     };
+    push_hosts(
+        m,
+        pool,
+        format!("push_pay_submitted:{}:{trx_id}", b.id),
+        "payment_submitted",
+        "Payment to verify",
+        format!(
+            "{}: {} sent {} by {}. Check it arrived.",
+            b.reference,
+            first_name(&b.guest_name),
+            bdt(b.deposit_amount),
+            if method == "NAGAD" { "Nagad" } else { "bKash" }
+        ),
+        "/admin/payments",
+        b.id,
+    )
+    .await;
     let mut r = rows(b, &p);
     r.push(("Guest".into(), b.guest_name.clone()));
     r.push(("Expected amount".into(), bdt(b.deposit_amount)));
@@ -368,12 +565,17 @@ pub async fn payment_submitted(
         "The booking is confirmed only after you verify the payment.",
     );
     for to in admin_recipients(pool).await {
-        m.send(
+        queue(
+            m,
+            pool,
+            format!("pay_submitted:{}:{}:{}", b.id, trx_id, to),
+            "payment_submitted",
             &to,
             &format!("Payment to verify {} – {}", b.reference, p.name),
             html.clone(),
             text.clone(),
             Some(&b.guest_email),
+            Some(b.id),
         )
         .await;
     }
@@ -405,53 +607,19 @@ pub async fn payment_rejected(m: &Mailer, pool: &PgPool, b: &Booking, token: &st
             format!("Need help? Call or WhatsApp {}.", c.phone)
         },
     );
-    m.send(
+    queue(
+        m,
+        pool,
+        format!("pay_rejected:{}:{}", b.id, short_hash(token)),
+        "payment_rejected",
         &b.guest_email,
         &format!("Payment not verified – {}", b.reference),
         html,
         text,
         Some(&c.email),
+        Some(b.id),
     )
     .await;
-}
-
-/// Every minute: release unpaid holds and email each guest once. Rows are claimed with
-/// a conditional update, so two API instances never send the same notice.
-pub fn spawn_expiry_notices(pool: PgPool, m: Arc<Mailer>) {
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(Duration::from_secs(60)).await;
-            if let Ok(mut conn) = pool.acquire().await {
-                let _ = crate::booking::flow::expire_stale_holds(&mut conn, None).await;
-            }
-            let due: Vec<Booking> = match sqlx::query_as(concat!(
-                "UPDATE bookings SET expiry_notice_due = false WHERE expiry_notice_due RETURNING ",
-                crate::booking_cols!()
-            ))
-            .fetch_all(&pool)
-            .await
-            {
-                Ok(v) => v,
-                Err(e) => {
-                    tracing::warn!(error = %e, "expiry notices query failed");
-                    continue;
-                }
-            };
-            for b in due {
-                crate::security::audit(
-                    &pool,
-                    None,
-                    "booking.payment_expired",
-                    "Booking",
-                    Some(b.id.to_string()),
-                    Some(json!({"reference": b.reference, "status": b.status})),
-                    None,
-                )
-                .await;
-                booking_expired(&m, &pool, &b).await;
-            }
-        }
-    });
 }
 
 /// The guest didn't pay in time: the dates were released.
@@ -476,14 +644,126 @@ pub async fn booking_expired(m: &Mailer, pool: &PgPool, b: &Booking) {
             }
         ),
     );
-    m.send(
+    queue(
+        m,
+        pool,
+        format!("released:{}", b.id),
+        "booking_released",
         &b.guest_email,
         &format!("Booking released – {}", b.reference),
         html,
         text,
         Some(&c.email),
+        Some(b.id),
     )
     .await;
+}
+
+/// Nobody answered the request within 24 hours.
+pub async fn request_expired(m: &Mailer, pool: &PgPool, b: &Booking) {
+    let Some(p) = prop_info(pool, b).await else {
+        return;
+    };
+    let c = contact(pool).await;
+    let (html, text) = layout(
+        "We could not reply to your request in time",
+        &format!(
+            "Dear {}, we are sorry: we were not able to reply to your request {} for {} in time, so it has been closed. Nothing has been charged.",
+            b.guest_name, b.reference, p.name
+        ),
+        &rows(b, &p),
+        &format!(
+            "If you still want to stay, please send a new request at {}{}.",
+            m.site_url,
+            if c.phone.is_empty() {
+                String::new()
+            } else {
+                format!(" or call us on {}", c.phone)
+            }
+        ),
+    );
+    queue(
+        m,
+        pool,
+        format!("request_expired:{}", b.id),
+        "request_expired",
+        &b.guest_email,
+        &format!("About your request {}", b.reference),
+        html,
+        text,
+        Some(&c.email),
+        Some(b.id),
+    )
+    .await;
+}
+
+/// The payment deadline is close (the link itself is only in the first email: we keep just its hash).
+pub async fn payment_reminder(m: &Mailer, pool: &PgPool, b: &Booking) {
+    let Some(p) = prop_info(pool, b).await else {
+        return;
+    };
+    let Some(until) = b.payment_expires_at else {
+        return;
+    };
+    let c = contact(pool).await;
+    let mut r = rows(b, &p);
+    r.push(("Amount due".into(), bdt(b.deposit_amount)));
+    r.push(("Pay before".into(), dhaka_time(until)));
+    let (html, text) = layout(
+        "Reminder: please pay to keep your dates",
+        &format!(
+            "Hello {}, we are still holding {} for you, but we have not received your payment yet. Please pay and enter your TrxID using the link in our earlier email, or sign in to your account at {}/account.",
+            b.guest_name, p.name, m.site_url
+        ),
+        &r,
+        "If payment does not arrive in time, the dates are released.",
+    );
+    queue(
+        m,
+        pool,
+        format!("pay_reminder:{}:{}", b.id, until.timestamp()),
+        "payment_reminder",
+        &b.guest_email,
+        &format!("Reminder: payment for {}", b.reference),
+        html,
+        text,
+        Some(&c.email),
+        Some(b.id),
+    )
+    .await;
+}
+
+/// Push to every host device (the matching emails are sent separately).
+#[allow(clippy::too_many_arguments)]
+async fn push_hosts(
+    m: &Mailer,
+    pool: &PgPool,
+    key: String,
+    kind: &str,
+    title: &str,
+    body: String,
+    url: &str,
+    booking: Uuid,
+) {
+    crate::outbox::notify_hosts(
+        pool,
+        m,
+        &crate::outbox::Push {
+            key: &key,
+            kind,
+            title,
+            body: &body,
+            url,
+            booking_id: Some(booking),
+            is_alert: false,
+        },
+        None,
+    )
+    .await;
+}
+
+fn first_name(full: &str) -> &str {
+    full.split_whitespace().next().unwrap_or("Guest")
 }
 
 pub struct PropInfo {
@@ -559,6 +839,26 @@ pub async fn booking_requested(m: &Mailer, pool: &PgPool, b: &Booking) {
     let Some(p) = prop_info(pool, b).await else {
         return;
     };
+    push_hosts(
+        m,
+        pool,
+        format!("push_requested:{}", b.id),
+        "new_request",
+        "New booking request",
+        format!(
+            "{}: {}, {}, {} to {}, {} guest{}",
+            b.reference,
+            first_name(&b.guest_name),
+            p.name,
+            b.check_in.format("%-d %b"),
+            b.check_out.format("%-d %b"),
+            b.guests,
+            if b.guests > 1 { "s" } else { "" }
+        ),
+        "/admin",
+        b.id,
+    )
+    .await;
     let c = contact(pool).await;
     let (html, text) = layout(
         "We received your booking request",
@@ -584,12 +884,17 @@ pub async fn booking_requested(m: &Mailer, pool: &PgPool, b: &Booking) {
             }
         ),
     );
-    m.send(
+    queue(
+        m,
+        pool,
+        format!("requested:{}", b.id),
+        "booking_requested",
         &b.guest_email,
         &format!("Booking request received – {}", b.reference),
         html,
         text,
         Some(&c.email),
+        Some(b.id),
     )
     .await;
 
@@ -608,12 +913,17 @@ pub async fn booking_requested(m: &Mailer, pool: &PgPool, b: &Booking) {
             &r,
             &format!("Review it at {}/admin/bookings/{}", m.site_url, b.id),
         );
-        m.send(
+        queue(
+            m,
+            pool,
+            format!("requested_host:{}:{}", b.id, admin_to),
+            "booking_requested_host",
             &admin_to,
             &format!("New booking request {} – {}", b.reference, p.name),
             html,
             text,
             Some(&b.guest_email),
+            Some(b.id),
         )
         .await;
     }
@@ -646,12 +956,17 @@ pub async fn booking_confirmed(m: &Mailer, pool: &PgPool, b: &Booking) {
             }
         ),
     );
-    m.send(
+    queue(
+        m,
+        pool,
+        format!("confirmed:{}", b.id),
+        "booking_confirmed",
         &b.guest_email,
         &format!("Booking confirmed – {}", b.reference),
         html,
         text,
         Some(&c.email),
+        Some(b.id),
     )
     .await;
 }
@@ -682,12 +997,21 @@ pub async fn booking_cancelled(m: &Mailer, pool: &PgPool, b: &Booking) {
             }
         ),
     );
-    m.send(
+    queue(
+        m,
+        pool,
+        format!(
+            "cancelled:{}:{}",
+            b.id,
+            b.cancelled_at.map(|t| t.timestamp()).unwrap_or(0)
+        ),
+        "booking_cancelled",
         &b.guest_email,
         &format!("Booking cancelled – {}", b.reference),
         html,
         text,
         Some(&c.email),
+        Some(b.id),
     )
     .await;
 }
@@ -707,12 +1031,17 @@ pub async fn booking_withdrawn(m: &Mailer, pool: &PgPool, b: &Booking) {
         &rows(b, &p),
         "We hope to host you another time.",
     );
-    m.send(
+    queue(
+        m,
+        pool,
+        format!("withdrawn:{}", b.id),
+        "booking_withdrawn",
         &b.guest_email,
         &format!("Request withdrawn – {}", b.reference),
         html,
         text,
         Some(&c.email),
+        Some(b.id),
     )
     .await;
 
@@ -726,12 +1055,17 @@ pub async fn booking_withdrawn(m: &Mailer, pool: &PgPool, b: &Booking) {
             &r,
             &format!("See it at {}/admin/bookings/{}", m.site_url, b.id),
         );
-        m.send(
+        queue(
+            m,
+            pool,
+            format!("withdrawn_host:{}:{}", b.id, admin_to),
+            "booking_withdrawn_host",
             &admin_to,
             &format!("Request withdrawn {} – {}", b.reference, p.name),
             html,
             text,
             Some(&b.guest_email),
+            Some(b.id),
         )
         .await;
     }

@@ -4,16 +4,16 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BedDouble, CalendarCheck, CalendarDays, ClipboardList, ExternalLink, Inbox, LayoutDashboard, LogOut, Menu, ScrollText, Settings, Star, Users, Wallet, X } from "lucide-react";
-import { api, type Schemas } from "@/lib/client";
+import { useWatch, type Counts } from "./useWatch";
+import { BellRing, BedDouble, Siren, Volume2, VolumeX, CalendarCheck, CalendarDays, ClipboardList, ExternalLink, Inbox, LayoutDashboard, LogOut, Menu, ScrollText, Settings, Star, Users, Wallet, X } from "lucide-react";
+import { api } from "@/lib/client";
 import { cn } from "@/lib/utils";
-
-type Counts = Schemas["Counts"];
 
 const NAV: { href: string; label: string; icon: typeof Inbox; adminOnly?: boolean; count?: keyof Counts }[] = [
   { href: "/admin", label: "Inbox", icon: Inbox, count: "pendingApproval" },
   { href: "/admin/payments", label: "Payments", icon: Wallet, count: "paymentsToVerify" },
   { href: "/admin/checkins", label: "Check-ins", icon: CalendarCheck, count: "balancesDue" },
+  { href: "/admin/alerts", label: "Alerts", icon: Siren, count: "openAlerts" },
   { href: "/admin/overview", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/bookings", label: "Bookings", icon: ClipboardList },
   { href: "/admin/calendar", label: "Calendar", icon: CalendarDays },
@@ -33,26 +33,14 @@ export function AdminNav({ user }: { user: { email: string; name: string | null;
     window.location.assign("/admin/login");
   }
   const items = NAV.filter((n) => !n.adminOnly || user.role === "ADMIN");
-  // Work waiting, refreshed while the tab is open.
-  const [counts, setCounts] = useState<Counts | null>(null);
+  // Work waiting: refreshed every 10s, chimes and shows a banner when something new arrives.
+  const { counts, news, dismiss, muted, toggleMute } = useWatch();
   useEffect(() => {
-    let live = true;
-    const load = () => {
-      if (document.visibilityState !== "visible") return;
-      api<Counts>("/api/admin/counts").then((c) => live && setCounts(c), () => {});
-    };
-    load();
-    const id = setInterval(load, 15_000);
-    document.addEventListener("visibilitychange", load);
-    window.addEventListener("admin:changed", load);
-    return () => {
-      live = false;
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", load);
-      window.removeEventListener("admin:changed", load);
-    };
-  }, [path]);
-  const waiting = counts ? counts.pendingApproval + counts.paymentsToVerify : 0;
+    if (!news) return;
+    const t = setTimeout(dismiss, 15_000);
+    return () => clearTimeout(t);
+  }, [news, dismiss]);
+  const waiting = counts ? counts.pendingApproval + counts.paymentsToVerify + counts.openAlerts : 0;
   return (
     <aside className="bg-sidebar text-sidebar-foreground lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:shrink-0">
       <div className="flex items-center justify-between p-4 lg:p-6">
@@ -85,12 +73,22 @@ export function AdminNav({ user }: { user: { email: string; name: string | null;
         <div className="mt-4 border-t border-sidebar-border pt-4 text-xs text-sidebar-foreground/60 lg:mt-auto">
           <p className="truncate px-3">{user.name || user.email}</p>
           <p className="px-3">{user.role === "ADMIN" ? "Administrator" : "Staff"}</p>
-          <Link href="/admin/account" className="mt-2 flex items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-sidebar-accent">Change password</Link>
+          <Link href="/admin/account" onClick={() => setOpen(false)} className="mt-2 flex items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-sidebar-accent"><BellRing className="size-4" /> Notifications &amp; password</Link>
+          <button onClick={toggleMute} aria-pressed={muted} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-sidebar-accent">
+            {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />} {muted ? "Sound off" : "Sound on"}
+          </button>
           <button onClick={logout} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-sidebar-accent">
             <LogOut className="size-4" /> Sign out
           </button>
         </div>
       </nav>
+      {news && (
+        <div role="status" aria-live="polite" className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-50 mx-auto flex max-w-md items-center gap-3 rounded-xl bg-foreground p-3 pl-4 text-sm text-background shadow-2xl lg:bottom-auto lg:left-auto lg:right-6 lg:top-6">
+          <BellRing className="size-5 shrink-0 text-primary" />
+          <Link href={news.href} onClick={() => { dismiss(); setOpen(false); }} className="min-w-0 flex-1 font-semibold underline-offset-2 hover:underline">{news.text}</Link>
+          <button onClick={dismiss} aria-label="Dismiss" className="rounded p-1 hover:bg-background/10"><X className="size-4" /></button>
+        </div>
+      )}
     </aside>
   );
 }

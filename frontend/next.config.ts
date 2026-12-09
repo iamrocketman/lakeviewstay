@@ -30,6 +30,9 @@ const nextConfig: NextConfig = {
     return [
       { source: "/:path*", headers: securityHeaders },
       { source: "/admin/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }, { key: "Cache-Control", value: "no-store" }] },
+      // The admin service worker lives in /admin/ but must also control the /admin page itself
+      // (the inbox and the installed app's start page), so it is allowed the wider scope "/admin".
+      { source: "/admin/sw.js", headers: [{ key: "Service-Worker-Allowed", value: "/admin" }, { key: "Content-Type", value: "application/javascript; charset=utf-8" }] },
     ];
   },
   turbopack: {

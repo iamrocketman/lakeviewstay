@@ -97,6 +97,18 @@ pub async fn expire_stale_holds(
     .await
 }
 
+/// Requests nobody answered within 24 hours: closed, and the guest told we could not reply in time.
+pub async fn expire_unanswered_requests(conn: &mut PgConnection) -> sqlx::Result<u64> {
+    Ok(sqlx::query(
+        "UPDATE bookings SET status = 'REJECTED', rejected_at = now(), cancelled_at = now(),
+                cancel_reason = 'We could not reply in time', expiry_notice_due = true, updated_at = now()
+          WHERE status = 'PENDING_APPROVAL' AND approval_expires_at < now()",
+    )
+    .execute(conn)
+    .await?
+    .rows_affected())
+}
+
 async fn property_of(pool: &PgPool, id: Uuid) -> AppResult<Uuid> {
     sqlx::query_scalar("SELECT property_id FROM bookings WHERE id = $1")
         .bind(id)

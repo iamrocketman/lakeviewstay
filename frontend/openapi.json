@@ -525,6 +525,78 @@
         }
       }
     },
+    "/api/admin/alerts": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "alerts",
+        "parameters": [
+          {
+            "name": "all",
+            "in": "query",
+            "description": "Include resolved alerts (default false)",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AlertDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/alerts/{id}/resolve": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "resolve_alert",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/amenities": {
       "get": {
         "tags": [
@@ -1948,6 +2020,113 @@
         }
       }
     },
+    "/api/admin/push": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "push_info",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/push/subscribe": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Register this browser for notifications (replaces an earlier registration of the same endpoint).",
+        "operationId": "subscribe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscribeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/push/test": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Send a test notification to the signed-in user's devices.",
+        "operationId": "test_push",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushTestResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/push/unsubscribe": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "unsubscribe",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnsubscribeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/reviews": {
       "get": {
         "tags": [
@@ -3170,6 +3349,56 @@
           }
         }
       },
+      "AlertDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "message",
+          "createdAt"
+        ],
+        "properties": {
+          "bookingId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "AIRBNB_CLASH | CALENDAR_SYNC_FAILING | NOTIFICATION_FAILED | REQUEST_EXPIRED"
+          },
+          "message": {
+            "type": "string"
+          },
+          "resolvedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "resolvedBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "AmenityBody": {
         "type": "object",
         "required": [
@@ -4134,13 +4363,22 @@
         "required": [
           "pendingApproval",
           "paymentsToVerify",
-          "balancesDue"
+          "balancesDue",
+          "openAlerts"
         ],
         "properties": {
           "balancesDue": {
             "type": "integer",
             "format": "int64",
             "description": "Confirmed stays starting within 7 days (or in progress) with a balance still due (same list as /admin/checkins)"
+          },
+          "latestPaymentAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Newest guest payment report waiting for verification"
           },
           "latestRequestAt": {
             "type": [
@@ -4149,6 +4387,11 @@
             ],
             "format": "date-time",
             "description": "Newest request time, so an open page can tell a new one arrived"
+          },
+          "openAlerts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unresolved alerts (possible double bookings, sync problems, failed notifications)"
           },
           "paymentsToVerify": {
             "type": "integer",
@@ -5651,6 +5894,79 @@
           }
         }
       },
+      "PushDevice": {
+        "type": "object",
+        "required": [
+          "id",
+          "device",
+          "endpointTag",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "device": {
+            "type": "string"
+          },
+          "endpointTag": {
+            "type": "string",
+            "description": "First 16 hex chars of SHA-256(endpoint): lets a browser recognise its own entry\nwithout the API handing out endpoints."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lastUsedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "PushInfo": {
+        "type": "object",
+        "required": [
+          "configured",
+          "devices"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "False when the server has no VAPID keys (push unavailable)"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PushDevice"
+            },
+            "description": "Devices of the signed-in user that receive notifications"
+          },
+          "publicKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "applicationServerKey for PushManager.subscribe"
+          }
+        }
+      },
+      "PushTestResult": {
+        "type": "object",
+        "required": [
+          "queued"
+        ],
+        "properties": {
+          "queued": {
+            "type": "integer",
+            "description": "Devices a test notification was queued for",
+            "minimum": 0
+          }
+        }
+      },
       "QueueItem": {
         "type": "object",
         "required": [
@@ -6034,6 +6350,44 @@
           }
         }
       },
+      "SubscribeBody": {
+        "type": "object",
+        "required": [
+          "endpoint",
+          "keys"
+        ],
+        "properties": {
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short label such as \"iPhone\" (shown in the device list)"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "PushSubscription.endpoint"
+          },
+          "keys": {
+            "$ref": "#/components/schemas/SubscriptionKeys"
+          }
+        }
+      },
+      "SubscriptionKeys": {
+        "type": "object",
+        "required": [
+          "p256dh",
+          "auth"
+        ],
+        "properties": {
+          "auth": {
+            "type": "string"
+          },
+          "p256dh": {
+            "type": "string"
+          }
+        }
+      },
       "SyncLogDto": {
         "type": "object",
         "required": [
@@ -6131,6 +6485,25 @@
           "updated": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "UnsubscribeBody": {
+        "type": "object",
+        "properties": {
+          "endpoint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Either the endpoint of this browser, or the id of one of your devices"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },

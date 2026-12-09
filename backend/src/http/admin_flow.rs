@@ -119,6 +119,10 @@ pub struct Counts {
     pub balances_due: i64,
     /// Newest request time, so an open page can tell a new one arrived
     pub latest_request_at: Option<DateTime<Utc>>,
+    /// Newest guest payment report waiting for verification
+    pub latest_payment_at: Option<DateTime<Utc>>,
+    /// Unresolved alerts (possible double bookings, sync problems, failed notifications)
+    pub open_alerts: i64,
 }
 
 /// Small, fast numbers for the header badge (polled by open admin pages).
@@ -141,11 +145,19 @@ pub async fn counts(State(s): State<AppState>, _u: AdminUser) -> AppResult<Json<
     .bind(today)
     .fetch_one(&s.pool)
     .await?;
+    let (open_alerts, latest_payment_at): (i64, Option<DateTime<Utc>>) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM admin_alerts WHERE resolved_at IS NULL),
+                (SELECT max(created_at) FROM payments WHERE review = 'SUBMITTED')",
+    )
+    .fetch_one(&s.pool)
+    .await?;
     Ok(Json(Counts {
         pending_approval,
         payments_to_verify,
         balances_due,
         latest_request_at,
+        latest_payment_at,
+        open_alerts,
     }))
 }
 
