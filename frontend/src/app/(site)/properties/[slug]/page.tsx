@@ -7,7 +7,7 @@ import { BookingWidget } from "@/components/site/BookingWidget";
 import { Gallery } from "@/components/site/Gallery";
 import { RichDescription } from "@/components/site/RichDescription";
 import { apiGetOrNull, type PropertyDetail } from "@/lib/api";
-import { formatDate } from "@/lib/dates";
+import { formatDate, formatTime } from "@/lib/dates";
 import { formatBDT } from "@/lib/pricing";
 import { getSettings, whatsappLink } from "@/lib/settings";
 
@@ -122,8 +122,8 @@ export default async function PropertyPage({ params, searchParams }: PageProps<"
             <div className="card p-6">
               <h2 id="rules-h" className="flex items-center gap-2 text-lg font-bold"><DoorOpen className="size-5 text-brand" aria-hidden /> Check-in & check-out</h2>
               <dl className="mt-3 space-y-1 text-sm">
-                <div className="flex justify-between"><dt className="text-slate">Check-in from</dt><dd className="font-semibold">{p.checkInTime}</dd></div>
-                <div className="flex justify-between"><dt className="text-slate">Check-out by</dt><dd className="font-semibold">{p.checkOutTime}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate">Check-in from</dt><dd className="font-semibold">{formatTime(p.checkInTime)}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate">Check-out by</dt><dd className="font-semibold">{formatTime(p.checkOutTime)}</dd></div>
                 <div className="flex justify-between"><dt className="text-slate">Stay length</dt><dd className="font-semibold">{p.minNights}–{p.maxNights} nights</dd></div>
                 {p.cleaningFee > 0 && <div className="flex justify-between"><dt className="text-slate">Cleaning fee</dt><dd className="font-semibold">{formatBDT(p.cleaningFee)}</dd></div>}
               </dl>

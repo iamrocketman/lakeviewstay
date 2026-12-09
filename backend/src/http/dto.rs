@@ -67,7 +67,6 @@ pub struct PropertyRow {
     pub is_featured: bool,
 }
 
-
 #[macro_export]
 macro_rules! property_cols {
     () => {
@@ -149,7 +148,10 @@ pub fn image_url(id: Uuid) -> String {
 }
 
 /// Images and amenities for a set of properties, grouped by property id.
-pub async fn load_media(pool: &PgPool, ids: &[Uuid]) -> sqlx::Result<(HashMap<Uuid, Vec<ImageDto>>, HashMap<Uuid, Vec<AmenityDto>>)> {
+pub async fn load_media(
+    pool: &PgPool,
+    ids: &[Uuid],
+) -> sqlx::Result<(HashMap<Uuid, Vec<ImageDto>>, HashMap<Uuid, Vec<AmenityDto>>)> {
     let images: Vec<ImageDto> = sqlx::query_as("SELECT id, alt, sort_order, property_id FROM property_images WHERE property_id = ANY($1) ORDER BY sort_order, created_at")
         .bind(ids)
         .fetch_all(pool)

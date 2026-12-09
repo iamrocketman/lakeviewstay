@@ -12,7 +12,11 @@ pub struct ExportEvent {
 }
 
 fn escape_text(s: &str) -> String {
-    s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace("\r\n", "\\n").replace('\n', "\\n")
+    s.replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+        .replace("\r\n", "\\n")
+        .replace('\n', "\\n")
 }
 
 /// RFC 5545 §3.1: fold lines longer than 75 octets (never splitting a UTF-8 character).
@@ -57,7 +61,11 @@ pub fn build_ics(calendar_name: &str, events: &[ExportEvent]) -> String {
         lines.push("END:VEVENT".into());
     }
     lines.push("END:VCALENDAR".into());
-    let mut s = lines.iter().map(|l| fold(l)).collect::<Vec<_>>().join("\r\n");
+    let mut s = lines
+        .iter()
+        .map(|l| fold(l))
+        .collect::<Vec<_>>()
+        .join("\r\n");
     s.push_str("\r\n");
     s
 }
@@ -87,6 +95,9 @@ mod tests {
         assert_eq!(r.events.len(), 1);
         assert_eq!(r.events[0].start.to_string(), "2030-02-01");
         assert_eq!(r.events[0].end.to_string(), "2030-02-04");
-        assert_eq!(r.events[0].summary, "Reserved (Lakeview Stay direct booking)");
+        assert_eq!(
+            r.events[0].summary,
+            "Reserved (Lakeview Stay direct booking)"
+        );
     }
 }

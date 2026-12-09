@@ -31,23 +31,45 @@ pub fn spawn(pool: PgPool, source: Arc<dyn FeedSource>, every: Duration) {
 pub async fn run_once(pool: &PgPool, source: &dyn FeedSource) -> sqlx::Result<()> {
     // Hold a dedicated connection for the session-level lock.
     let mut conn = pool.acquire().await?;
-    let got: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)").bind(SCHEDULER_LOCK_KEY).fetch_one(&mut *conn).await?;
+    let got: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+        .bind(SCHEDULER_LOCK_KEY)
+        .fetch_one(&mut *conn)
+        .await?;
     if !got {
         tracing::info!("another instance is syncing; skipping");
         return Ok(());
     }
     let results = sync_all(pool, source, "scheduled").await;
     let failed = results.iter().filter(|r| !r.ok).count();
-    tracing::info!(calendars = results.len(), failed, "scheduled calendar sync finished");
+    tracing::info!(
+        calendars = results.len(),
+        failed,
+        "scheduled calendar sync finished"
+    );
     match auto_complete(pool, chrono::Utc::now()).await {
         Ok(n) if n > 0 => tracing::info!(completed = n, "auto-completed past bookings"),
         Err(e) => tracing::warn!(error = %e, "auto-complete failed"),
         _ => {}
     }
     // Housekeeping
-    let _ = sqlx::query("DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'").execute(pool).await;
-    let _ = sqlx::query("DELETE FROM sessions WHERE expires_at < now()").execute(pool).await;
-    let _ = sqlx::query("DELETE FROM calendar_sync_logs WHERE started_at < now() - interval '90 days'").execute(pool).await;
-    sqlx::query("SELECT pg_advisory_unlock($1)").bind(SCHEDULER_LOCK_KEY).execute(&mut *conn).await?;
+    let _ = sqlx::query("DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'")
+        .execute(pool)
+        .await;
+    let _ = sqlx::query("DELETE FROM sessions WHERE expires_at < now()")
+        .execute(pool)
+        .await;
+    match crate::booking::details::purge_old_id_photos(pool).await {
+        Ok(n) if n > 0 => tracing::info!(purged = n, "deleted old guest ID photos"),
+        Err(e) => tracing::warn!(error = %e, "ID photo purge failed"),
+        _ => {}
+    }
+    let _ =
+        sqlx::query("DELETE FROM calendar_sync_logs WHERE started_at < now() - interval '90 days'")
+            .execute(pool)
+            .await;
+    sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(SCHEDULER_LOCK_KEY)
+        .execute(&mut *conn)
+        .await?;
     Ok(())
 }

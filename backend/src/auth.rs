@@ -5,12 +5,12 @@
 //!    session revokes access immediately.
 //!  - `AdminUser` extractor guards every admin route; `require_role` for ADMIN-only actions.
 
+use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
-use argon2::Argon2;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use axum::http::{header, HeaderMap};
+use axum::http::{HeaderMap, header};
 use base64::Engine;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -26,7 +26,10 @@ pub const SESSION_COOKIE: &str = "lakeviewstay_session";
 
 pub async fn hash_password(password: String) -> AppResult<String> {
     tokio::task::spawn_blocking(move || {
-        Argon2::default().hash_password(password.as_bytes()).map(|h| h.to_string()).map_err(|e| anyhow::anyhow!("hash failed: {e}"))
+        Argon2::default()
+            .hash_password(password.as_bytes())
+            .map(|h| h.to_string())
+            .map_err(|e| anyhow::anyhow!("hash failed: {e}"))
     })
     .await
     .map_err(|e| anyhow::anyhow!(e))?
@@ -35,7 +38,9 @@ pub async fn hash_password(password: String) -> AppResult<String> {
 
 pub async fn verify_password(password: String, hash: String) -> bool {
     tokio::task::spawn_blocking(move || match PasswordHash::new(&hash) {
-        Ok(parsed) => Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok(),
+        Ok(parsed) => Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok(),
         Err(_) => false,
     })
     .await
@@ -45,7 +50,12 @@ pub async fn verify_password(password: String, hash: String) -> bool {
 /// Hash used when the email doesn't exist, to keep response timing similar.
 pub fn dummy_hash() -> &'static str {
     static H: OnceLock<String> = OnceLock::new();
-    H.get_or_init(|| Argon2::default().hash_password(b"timing-equaliser-not-a-password").unwrap().to_string())
+    H.get_or_init(|| {
+        Argon2::default()
+            .hash_password(b"timing-equaliser-not-a-password")
+            .unwrap()
+            .to_string()
+    })
 }
 
 pub fn new_token() -> String {
@@ -70,10 +80,15 @@ pub fn clear_cookie(secure: bool) -> String {
 }
 
 pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
-    headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|kv| {
-        let (k, v) = kv.trim().split_once('=')?;
-        (k == name && !v.is_empty()).then(|| v.to_string())
-    })
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|kv| {
+            let (k, v) = kv.trim().split_once('=')?;
+            (k == name && !v.is_empty()).then(|| v.to_string())
+        })
 }
 
 #[derive(Debug, Clone, Serialize, FromRow, ToSchema)]
@@ -115,20 +130,36 @@ pub async fn user_from_token(pool: &PgPool, token: &str) -> AppResult<Option<Adm
 impl FromRequestParts<AppState> for AdminUser {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
         let token = cookie_value(&parts.headers, SESSION_COOKIE)
             .or_else(|| {
-                parts.headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).map(String::from)
+                parts
+                    .headers
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.strip_prefix("Bearer "))
+                    .map(String::from)
             })
             .ok_or_else(AppError::unauthorized)?;
         if token.len() > 200 {
             return Err(AppError::unauthorized());
         }
-        user_from_token(&state.pool, &token).await?.ok_or_else(AppError::unauthorized)
+        user_from_token(&state.pool, &token)
+            .await?
+            .ok_or_else(AppError::unauthorized)
     }
 }
 
-pub async fn create_session(pool: &PgPool, user_id: Uuid, ttl: std::time::Duration, ip: Option<&str>, ua: Option<&str>) -> AppResult<String> {
+pub async fn create_session(
+    pool: &PgPool,
+    user_id: Uuid,
+    ttl: std::time::Duration,
+    ip: Option<&str>,
+    ua: Option<&str>,
+) -> AppResult<String> {
     let token = new_token();
     sqlx::query(
         "INSERT INTO sessions (token_hash, user_id, expires_at, ip, user_agent) VALUES ($1, $2, now() + make_interval(secs => $3), $4, $5)",
@@ -144,7 +175,12 @@ pub async fn create_session(pool: &PgPool, user_id: Uuid, ttl: std::time::Durati
 }
 
 /// Create or reset an administrator (CLI `create-admin`).
-pub async fn upsert_admin(pool: &PgPool, email: &str, password: &str, name: Option<&str>) -> anyhow::Result<bool> {
+pub async fn upsert_admin(
+    pool: &PgPool,
+    email: &str,
+    password: &str,
+    name: Option<&str>,
+) -> anyhow::Result<bool> {
     let email = email.trim().to_lowercase();
     if password.chars().count() < 12 {
         anyhow::bail!("password must be at least 12 characters");
@@ -152,7 +188,9 @@ pub async fn upsert_admin(pool: &PgPool, email: &str, password: &str, name: Opti
     if !email.contains('@') {
         anyhow::bail!("invalid email");
     }
-    let hash = hash_password(password.to_string()).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+    let hash = hash_password(password.to_string())
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
     let created: bool = sqlx::query_scalar(
         "INSERT INTO users (email, name, password_hash, role) VALUES ($1, $2, $3, 'ADMIN')
          ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, is_active = TRUE
@@ -165,7 +203,10 @@ pub async fn upsert_admin(pool: &PgPool, email: &str, password: &str, name: Opti
     .await?;
     if !created {
         // password reset: revoke existing sessions
-        sqlx::query("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = $1)").bind(&email).execute(pool).await?;
+        sqlx::query("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE email = $1)")
+            .bind(&email)
+            .execute(pool)
+            .await?;
     }
     Ok(created)
 }
@@ -186,9 +227,14 @@ mod tests {
     #[test]
     fn cookies() {
         let mut h = HeaderMap::new();
-        h.insert(header::COOKIE, "a=1; lakeviewstay_session=tok123; b=2".parse().unwrap());
+        h.insert(
+            header::COOKIE,
+            "a=1; lakeviewstay_session=tok123; b=2".parse().unwrap(),
+        );
         assert_eq!(cookie_value(&h, SESSION_COOKIE).as_deref(), Some("tok123"));
-        assert!(session_cookie("t", 10, true).contains("HttpOnly; SameSite=Lax; Max-Age=10; Secure"));
+        assert!(
+            session_cookie("t", 10, true).contains("HttpOnly; SameSite=Lax; Max-Age=10; Secure")
+        );
         assert_ne!(new_token(), new_token());
         assert_eq!(token_hash("x").len(), 64);
     }

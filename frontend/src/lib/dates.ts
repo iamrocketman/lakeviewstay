@@ -109,3 +109,11 @@ export function formatDateTime(d: Date, tz: string = PROPERTY_TZ): string {
     minute: "2-digit",
   }).format(d);
 }
+
+/** "13:00" → "1:00 PM" (shown to guests; stored as 24-hour). */
+export function formatTime(hhmm: string): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm ?? "");
+  if (!m) return hhmm;
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
+}

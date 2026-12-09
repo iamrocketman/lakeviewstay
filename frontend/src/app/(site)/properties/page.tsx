@@ -4,7 +4,7 @@ import { SlidersHorizontal } from "lucide-react";
 import { PropertyCard } from "@/components/site/PropertyCard";
 import { SearchBar } from "@/components/site/SearchBar";
 import { formatDate, isValidISODate } from "@/lib/dates";
-import { apiGet, type AmenityDto, type PublicProperty } from "@/lib/api";
+import { apiGet, type PublicProperty } from "@/lib/api";
 
 export const metadata: Metadata = {
   title: "Furnished Apartments in Uttara, Dhaka",
@@ -30,8 +30,6 @@ export default async function PropertiesPage({ searchParams }: PageProps<"/prope
   const validDates = isValidISODate(checkIn) && isValidISODate(checkOut) && checkOut > checkIn;
   const guests = Math.min(Math.max(Number(one(sp.guests)) || 0, 0), 50) || undefined;
   const minBedrooms = Math.min(Math.max(Number(one(sp.bedrooms)) || 0, 0), 20) || undefined;
-  const amenityParam = sp.amenity;
-  const amenities = (Array.isArray(amenityParam) ? amenityParam : amenityParam ? [amenityParam] : []).filter((a) => /^[a-z0-9-]{1,40}$/.test(a)).slice(0, 10);
   const sortRaw = one(sp.sort);
   const sort = SORTS.find((s) => s.v === sortRaw)?.v ?? "recommended";
   const onlyAvailable = one(sp.available) === "1";
@@ -44,11 +42,7 @@ export default async function PropertiesPage({ searchParams }: PageProps<"/prope
   }
   if (guests) q.set("guests", String(guests));
   if (minBedrooms) q.set("bedrooms", String(minBedrooms));
-  if (amenities.length) q.set("amenities", amenities.join(","));
-  const [results, amenityOptions] = await Promise.all([
-    apiGet<PublicProperty[]>(`/api/properties?${q}`),
-    apiGet<AmenityDto[]>("/api/amenities").catch(() => [] as AmenityDto[]),
-  ]);
+  const results = await apiGet<PublicProperty[]>(`/api/properties?${q}`);
 
   const carry = new URLSearchParams();
   if (validDates) {
@@ -109,19 +103,6 @@ export default async function PropertiesPage({ searchParams }: PageProps<"/prope
                 ))}
               </select>
             </div>
-            {amenityOptions.length > 0 && (
-              <fieldset>
-                <legend className="label">Amenities</legend>
-                <div className="mt-2 max-h-56 space-y-2 overflow-auto pr-1">
-                  {amenityOptions.map((a) => (
-                    <label key={a.id} className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" name="amenity" value={a.key} defaultChecked={amenities.includes(a.key)} className="size-4 accent-brand" />
-                      {a.name}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            )}
             <div>
               <label className="label" htmlFor="f-sort">Sort by</label>
               <select id="f-sort" name="sort" defaultValue={sort} className="field">

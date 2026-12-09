@@ -66,7 +66,9 @@ impl Resolve for PublicOnlyResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_string();
         Box::pin(async move {
-            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 443)).await?.collect();
+            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 443))
+                .await?
+                .collect();
             if addrs.is_empty() {
                 return Err(format!("could not resolve {host}").into());
             }
@@ -90,8 +92,12 @@ pub fn validate_url(raw: &str) -> Result<Url, FeedFetchError> {
         return Err(err("Credentials in URLs are not allowed"));
     }
     match u.host() {
-        Some(url::Host::Ipv4(ip)) if !is_public_ip(IpAddr::V4(ip)) => Err(err("Calendar host is a private or reserved address")),
-        Some(url::Host::Ipv6(ip)) if !is_public_ip(IpAddr::V6(ip)) => Err(err("Calendar host is a private or reserved address")),
+        Some(url::Host::Ipv4(ip)) if !is_public_ip(IpAddr::V4(ip)) => {
+            Err(err("Calendar host is a private or reserved address"))
+        }
+        Some(url::Host::Ipv6(ip)) if !is_public_ip(IpAddr::V6(ip)) => {
+            Err(err("Calendar host is a private or reserved address"))
+        }
         None => Err(err("Invalid URL")),
         _ => Ok(u),
     }
@@ -112,7 +118,10 @@ pub fn build_client() -> reqwest::Client {
 
 /// Abstraction so sync logic can be tested without network.
 pub trait FeedSource: Send + Sync {
-    fn fetch<'a>(&'a self, url: &'a str) -> futures_util::future::BoxFuture<'a, Result<String, FeedFetchError>>;
+    fn fetch<'a>(
+        &'a self,
+        url: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Result<String, FeedFetchError>>;
 }
 
 pub struct HttpFeedSource {
@@ -121,17 +130,25 @@ pub struct HttpFeedSource {
 
 impl Default for HttpFeedSource {
     fn default() -> Self {
-        Self { client: build_client() }
+        Self {
+            client: build_client(),
+        }
     }
 }
 
 impl FeedSource for HttpFeedSource {
-    fn fetch<'a>(&'a self, url: &'a str) -> futures_util::future::BoxFuture<'a, Result<String, FeedFetchError>> {
+    fn fetch<'a>(
+        &'a self,
+        url: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Result<String, FeedFetchError>> {
         Box::pin(fetch_calendar_text(&self.client, url))
     }
 }
 
-pub async fn fetch_calendar_text(client: &reqwest::Client, raw: &str) -> Result<String, FeedFetchError> {
+pub async fn fetch_calendar_text(
+    client: &reqwest::Client,
+    raw: &str,
+) -> Result<String, FeedFetchError> {
     let mut url = validate_url(raw)?;
     for _ in 0..=3 {
         let res = client
@@ -144,17 +161,29 @@ pub async fn fetch_calendar_text(client: &reqwest::Client, raw: &str) -> Result<
                     err("Calendar feed timed out")
                 } else {
                     // Don't echo the full URL (it contains a private token).
-                    err(format!("Could not reach calendar feed ({})", std::error::Error::source(&e).map(|s| s.to_string()).unwrap_or_else(|| "connection failed".into())))
+                    err(format!(
+                        "Could not reach calendar feed ({})",
+                        std::error::Error::source(&e)
+                            .map(|s| s.to_string())
+                            .unwrap_or_else(|| "connection failed".into())
+                    ))
                 }
             })?;
         let status = res.status();
         if status.is_redirection() {
-            let loc = res.headers().get("location").and_then(|v| v.to_str().ok()).ok_or_else(|| err(format!("Redirect without location (HTTP {status})")))?;
+            let loc = res
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .ok_or_else(|| err(format!("Redirect without location (HTTP {status})")))?;
             url = validate_url(url.join(loc).map_err(|_| err("Bad redirect"))?.as_str())?;
             continue;
         }
         if !status.is_success() {
-            return Err(err(format!("Calendar feed returned HTTP {}", status.as_u16())));
+            return Err(err(format!(
+                "Calendar feed returned HTTP {}",
+                status.as_u16()
+            )));
         }
         if res.content_length().is_some_and(|l| l as usize > MAX_BYTES) {
             return Err(err("Calendar feed is too large"));
@@ -178,8 +207,18 @@ pub fn mask_url(raw: &str) -> String {
     match Url::parse(raw) {
         Ok(u) => {
             let path = u.path();
-            let shown: String = if path.chars().count() > 18 { format!("{}…", path.chars().take(14).collect::<String>()) } else { path.to_string() };
-            format!("{}://{}{}{}", u.scheme(), u.host_str().unwrap_or(""), shown, if u.query().is_some() { "?…" } else { "" })
+            let shown: String = if path.chars().count() > 18 {
+                format!("{}…", path.chars().take(14).collect::<String>())
+            } else {
+                path.to_string()
+            };
+            format!(
+                "{}://{}{}{}",
+                u.scheme(),
+                u.host_str().unwrap_or(""),
+                shown,
+                if u.query().is_some() { "?…" } else { "" }
+            )
         }
         Err(_) => "(invalid URL)".into(),
     }
@@ -191,7 +230,19 @@ mod tests {
 
     #[test]
     fn classifies_addresses() {
-        for ip in ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.1", "169.254.169.254", "::1", "fd00::1", "::ffff:127.0.0.1", "0.0.0.0", "100.64.1.1", "fe80::1"] {
+        for ip in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.20.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "::1",
+            "fd00::1",
+            "::ffff:127.0.0.1",
+            "0.0.0.0",
+            "100.64.1.1",
+            "fe80::1",
+        ] {
             assert!(!is_public_ip(ip.parse().unwrap()), "{ip}");
         }
         assert!(is_public_ip("54.239.28.85".parse().unwrap()));
@@ -211,12 +262,17 @@ mod tests {
 
     #[tokio::test]
     async fn resolver_blocks_internal_names() {
-        let r = PublicOnlyResolver.resolve("localhost".parse().unwrap()).await;
+        let r = PublicOnlyResolver
+            .resolve("localhost".parse().unwrap())
+            .await;
         assert!(r.is_err());
     }
 
     #[test]
     fn masks() {
-        assert_eq!(mask_url("https://www.airbnb.com/calendar/ical/123456789.ics?s=secret"), "https://www.airbnb.com/calendar/ical…?…");
+        assert_eq!(
+            mask_url("https://www.airbnb.com/calendar/ical/123456789.ics?s=secret"),
+            "https://www.airbnb.com/calendar/ical…?…"
+        );
     }
 }

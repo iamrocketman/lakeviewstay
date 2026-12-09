@@ -21,10 +21,16 @@ use utoipa::OpenApi;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let _ = dotenvy::dotenv();
-    let json_logs = std::env::var("LOG_FORMAT").map(|v| v == "json").unwrap_or(false);
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,tower_http=info,sqlx=warn"));
+    let json_logs = std::env::var("LOG_FORMAT")
+        .map(|v| v == "json")
+        .unwrap_or(false);
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info,tower_http=info,sqlx=warn"));
     if json_logs {
-        tracing_subscriber::fmt().with_env_filter(filter).json().init();
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .json()
+            .init();
     } else {
         tracing_subscriber::fmt().with_env_filter(filter).init();
     }
@@ -52,27 +58,56 @@ async fn main() -> anyhow::Result<()> {
             seed::run(&pool).await?;
         }
         "create-admin" => {
-            let email = std::env::var("ADMIN_EMAIL").map_err(|_| anyhow::anyhow!("set ADMIN_EMAIL"))?;
-            let password = std::env::var("ADMIN_PASSWORD").map_err(|_| anyhow::anyhow!("set ADMIN_PASSWORD (min 12 chars)"))?;
-            let created = auth::upsert_admin(&pool, &email, &password, Some("Administrator")).await?;
-            println!("✓ admin {} {}", email.trim().to_lowercase(), if created { "created" } else { "password reset (sessions revoked)" });
+            let email =
+                std::env::var("ADMIN_EMAIL").map_err(|_| anyhow::anyhow!("set ADMIN_EMAIL"))?;
+            let password = std::env::var("ADMIN_PASSWORD")
+                .map_err(|_| anyhow::anyhow!("set ADMIN_PASSWORD (min 12 chars)"))?;
+            let created =
+                auth::upsert_admin(&pool, &email, &password, Some("Administrator")).await?;
+            println!(
+                "✓ admin {} {}",
+                email.trim().to_lowercase(),
+                if created {
+                    "created"
+                } else {
+                    "password reset (sessions revoked)"
+                }
+            );
         }
         "sync" => {
             let feeds = HttpFeedSource::default();
             for r in calendar::sync::sync_all(&pool, &feeds, "cli").await {
-                println!("{} {} {:?}", r.calendar_id, if r.ok { "ok" } else { "FAILED" }, r.message);
+                println!(
+                    "{} {} {:?}",
+                    r.calendar_id,
+                    if r.ok { "ok" } else { "FAILED" },
+                    r.message
+                );
             }
         }
         "serve" => {
             sqlx::migrate!("./migrations").run(&pool).await?;
             let feeds: Arc<dyn FeedSource> = Arc::new(HttpFeedSource::default());
-            let state = AppState { pool: pool.clone(), config: Arc::new(cfg.clone()), feeds: feeds.clone(), mailer: Arc::new(Mailer::new(&cfg)) };
-            if std::env::var("DISABLE_SCHEDULER").map(|v| v != "1").unwrap_or(true) {
+            let state = AppState {
+                pool: pool.clone(),
+                config: Arc::new(cfg.clone()),
+                feeds: feeds.clone(),
+                mailer: Arc::new(Mailer::new(&cfg)),
+            };
+            if std::env::var("DISABLE_SCHEDULER")
+                .map(|v| v != "1")
+                .unwrap_or(true)
+            {
                 calendar::scheduler::spawn(pool.clone(), feeds, cfg.sync_interval);
-                tracing::info!(every_minutes = cfg.sync_interval.as_secs() / 60, "calendar sync scheduler started");
+                tracing::info!(
+                    every_minutes = cfg.sync_interval.as_secs() / 60,
+                    "calendar sync scheduler started"
+                );
             }
             if cfg.client_ip_header.is_none() {
-                tracing::warn!("CLIENT_IP_HEADER not set — per-IP rate limits are disabled (per-email limits still apply)");
+                tracing::warn!(
+                    "CLIENT_IP_HEADER not set — per-IP rate limits are disabled (per-email limits still apply)"
+                );
             }
             if cfg.resend_api_key.is_none() {
                 tracing::warn!("RESEND_API_KEY not set — email notifications are disabled");
@@ -80,7 +115,9 @@ async fn main() -> anyhow::Result<()> {
             let app = http::router(state);
             let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
             tracing::info!(addr = %cfg.bind_addr, "Lakeview Stay API listening");
-            axum::serve(listener, app).with_graceful_shutdown(shutdown()).await?;
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown())
+                .await?;
         }
         other => anyhow::bail!("unknown command: {other}"),
     }
@@ -93,7 +130,8 @@ async fn shutdown() {
     };
     #[cfg(unix)]
     let term = async {
-        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
             s.recv().await;
         }
     };

@@ -8,6 +8,8 @@ import { api, ClientApiError, type Schemas } from "@/lib/client";
 import { formatDate, isValidISODate, nightsBetween, type ISODate } from "@/lib/dates";
 import { formatBDT } from "@/lib/pricing";
 import { DateRangeCalendar, type Range } from "./DateRangeCalendar";
+import { GuestDetailsFields } from "./GuestDetailsFields";
+import { formatTime } from "@/lib/dates";
 
 export type WidgetProperty = {
   id: string;
@@ -83,6 +85,12 @@ export function BookingWidget({
           guestEmail: str("guestEmail"),
           guestPhone: str("guestPhone"),
           guestMessage: str("guestMessage") || null,
+          homeAddress: str("homeAddress"),
+          emergencyName: str("emergencyName"),
+          emergencyPhone: str("emergencyPhone"),
+          otherAdults: f.getAll("otherAdults").map(String).filter((n) => n.trim()),
+          idPhoto: str("idPhoto"),
+          acceptTerms: f.get("acceptTerms") === "on",
           website: str("website") || null,
         },
       });
@@ -285,6 +293,7 @@ export function BookingWidget({
               </div>
             </fieldset>
           )}
+          {checkIn && checkOut && !ruleError && <GuestDetailsFields guests={guests} errors={fe} />}
 
           {state.status === "error" && (
             <p ref={errRef} tabIndex={-1} role="alert" className="rounded-xl bg-brand-soft p-3 text-sm font-medium text-brand-dark">
@@ -296,7 +305,7 @@ export function BookingWidget({
             {pending ? <><Loader2 className="size-4 animate-spin" /> Checking availability…</> : checkIn && checkOut ? "Request to book" : "Select dates"}
           </button>
           <p className="text-center text-xs text-slate">
-            You won&apos;t be charged now. Check-in from {p.checkInTime} · check-out by {p.checkOutTime}.
+            You won&apos;t be charged now. Check-in from {formatTime(p.checkInTime)} · check-out by {formatTime(p.checkOutTime)}.
           </p>
         </form>
       )}

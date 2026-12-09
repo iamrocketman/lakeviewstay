@@ -6,7 +6,7 @@ import { PropertyPhoto } from "@/components/site/PropertyPhoto";
 import { guestGet } from "@/lib/account";
 import { ApiError, type Schemas } from "@/lib/api";
 import { BOOKING_STATUS, PAYMENT_STATUS } from "@/lib/booking-status";
-import { formatDate, todayIn } from "@/lib/dates";
+import { formatDate, formatTime, todayIn } from "@/lib/dates";
 import { formatBDT } from "@/lib/pricing";
 import { getSettings, whatsappLink } from "@/lib/settings";
 
@@ -64,12 +64,12 @@ export default async function AccountBookingPage({ params }: PageProps<"/account
               <div className="card p-5">
                 <p className="label flex items-center gap-1.5"><CalendarDays className="size-4 text-brand" aria-hidden /> Check-in</p>
                 <p className="font-display text-xl font-bold">{formatDate(b.checkIn, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</p>
-                <p className="text-sm text-charcoal/70">from {b.checkInTime}</p>
+                <p className="text-sm text-charcoal/70">from {formatTime(b.checkInTime)}</p>
               </div>
               <div className="card p-5">
                 <p className="label flex items-center gap-1.5"><CalendarDays className="size-4 text-brand" aria-hidden /> Check-out</p>
                 <p className="font-display text-xl font-bold">{formatDate(b.checkOut, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</p>
-                <p className="text-sm text-charcoal/70">by {b.checkOutTime}</p>
+                <p className="text-sm text-charcoal/70">by {formatTime(b.checkOutTime)}</p>
               </div>
             </div>
             <p className="mt-4 flex items-center gap-2 text-sm text-charcoal/80">

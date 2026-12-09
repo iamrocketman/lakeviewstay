@@ -1,8 +1,8 @@
 //! Admin: bookings, payments, calendar view, manual blocks.
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::Json;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -62,11 +62,29 @@ pub struct BookingQuery {
 }
 
 #[utoipa::path(get, path = "/api/admin/bookings", tag = "admin", operation_id = "admin_booking_list", params(BookingQuery), responses((status = 200, body = Page<BookingListItem>)))]
-pub async fn list(State(s): State<AppState>, _u: AdminUser, Query(q): Query<BookingQuery>) -> AppResult<Json<Page<BookingListItem>>> {
+pub async fn list(
+    State(s): State<AppState>,
+    _u: AdminUser,
+    Query(q): Query<BookingQuery>,
+) -> AppResult<Json<Page<BookingListItem>>> {
     let per_page = q.per_page.unwrap_or(25).clamp(5, 100);
     let page = q.page.unwrap_or(1).max(1);
-    let search = q.q.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(|s| format!("%{}%", s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")));
-    let status = q.status.as_deref().filter(|s| ["PENDING", "CONFIRMED", "CANCELLED", "COMPLETED"].contains(s));
+    let search =
+        q.q.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                format!(
+                    "%{}%",
+                    s.replace('\\', "\\\\")
+                        .replace('%', "\\%")
+                        .replace('_', "\\_")
+                )
+            });
+    let status = q
+        .status
+        .as_deref()
+        .filter(|s| ["PENDING", "CONFIRMED", "CANCELLED", "COMPLETED"].contains(s));
     let when = q.when.as_deref().unwrap_or("all");
     let today = crate::dates::today_in(crate::dates::DEFAULT_TZ, Utc::now());
     let items: Vec<BookingListItem> = sqlx::query_as(
@@ -103,7 +121,12 @@ pub async fn list(State(s): State<AppState>, _u: AdminUser, Query(q): Query<Book
     .bind(today)
     .fetch_one(&s.pool)
     .await?;
-    Ok(Json(Page { items, total, page, per_page }))
+    Ok(Json(Page {
+        items,
+        total,
+        page,
+        per_page,
+    }))
 }
 
 #[derive(Serialize, FromRow, ToSchema)]
@@ -133,32 +156,71 @@ pub struct BookingDetail {
     pub conflicts: Vec<crate::booking::availability::Conflict>,
     /// Other PENDING requests for overlapping dates
     pub overlapping_pending: Vec<String>,
+    /// What the guest gave with a website request (absent for manual bookings and older requests)
+    pub guest_details: Option<GuestDetailsDto>,
+}
+
+#[derive(Serialize, FromRow, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestDetailsDto {
+    pub home_address: String,
+    pub emergency_name: String,
+    pub emergency_phone: String,
+    pub other_adults: Vec<String>,
+    pub terms_text: String,
+    pub terms_accepted_at: DateTime<Utc>,
+    /// The photo itself is at `GET /api/admin/bookings/{id}/id-photo`
+    pub has_id_photo: bool,
+    pub id_photo_purged_at: Option<DateTime<Utc>>,
 }
 
 async fn load(s: &AppState, id: Uuid) -> AppResult<Booking> {
-    sqlx::query_as(concat!("SELECT ", crate::booking_cols!(), " FROM bookings WHERE id = $1"))
-        .bind(id)
-        .fetch_optional(&s.pool)
-        .await?
-        .ok_or_else(|| AppError::not_found("Booking"))
+    sqlx::query_as(concat!(
+        "SELECT ",
+        crate::booking_cols!(),
+        " FROM bookings WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(&s.pool)
+    .await?
+    .ok_or_else(|| AppError::not_found("Booking"))
 }
 
 #[utoipa::path(get, path = "/api/admin/bookings/{id}", tag = "admin", operation_id = "admin_booking_detail", params(("id" = Uuid, Path)), responses((status = 200, body = BookingDetail)))]
-pub async fn detail(State(s): State<AppState>, _u: AdminUser, Path(id): Path<Uuid>) -> AppResult<Json<BookingDetail>> {
+pub async fn detail(
+    State(s): State<AppState>,
+    _u: AdminUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<BookingDetail>> {
     let b = load(&s, id).await?;
-    let (property_name, property_slug): (String, String) = sqlx::query_as("SELECT name, slug FROM properties WHERE id = $1").bind(b.property_id).fetch_one(&s.pool).await?;
+    let (property_name, property_slug): (String, String) =
+        sqlx::query_as("SELECT name, slug FROM properties WHERE id = $1")
+            .bind(b.property_id)
+            .fetch_one(&s.pool)
+            .await?;
     let payments: Vec<PaymentDto> = sqlx::query_as(
         "SELECT id, amount, currency, method, status, provider, provider_ref, paid_at, notes, created_at FROM payments WHERE booking_id = $1 ORDER BY created_at",
     )
     .bind(id)
     .fetch_all(&s.pool)
     .await?;
-    let amount_paid = payments.iter().filter(|p| p.status != "UNPAID").map(|p| p.amount).sum();
+    let amount_paid = payments
+        .iter()
+        .filter(|p| p.status != "UNPAID")
+        .map(|p| p.amount)
+        .sum();
     let mut conn = s.pool.acquire().await?;
     let conflicts = if b.status == "CANCELLED" {
         vec![]
     } else {
-        crate::booking::availability::find_conflicts(&mut conn, b.property_id, b.check_in, b.check_out, Some(b.id)).await?
+        crate::booking::availability::find_conflicts(
+            &mut conn,
+            b.property_id,
+            b.check_in,
+            b.check_out,
+            Some(b.id),
+        )
+        .await?
     };
     let overlapping_pending: Vec<String> = sqlx::query_scalar(
         "SELECT reference FROM bookings WHERE property_id = $1 AND id <> $2 AND status = 'PENDING' AND check_in < $4 AND check_out > $3",
@@ -169,7 +231,72 @@ pub async fn detail(State(s): State<AppState>, _u: AdminUser, Path(id): Path<Uui
     .bind(b.check_out)
     .fetch_all(&s.pool)
     .await?;
-    Ok(Json(BookingDetail { booking: b, property_name, property_slug, payments, amount_paid, conflicts, overlapping_pending }))
+    let guest_details: Option<GuestDetailsDto> = sqlx::query_as(
+        "SELECT home_address, emergency_name, emergency_phone, other_adults, terms_text, terms_accepted_at,
+                id_photo IS NOT NULL AS has_id_photo, id_photo_purged_at
+           FROM booking_guest_details WHERE booking_id = $1",
+    )
+    .bind(b.id)
+    .fetch_optional(&s.pool)
+    .await?;
+    Ok(Json(BookingDetail {
+        booking: b,
+        property_name,
+        property_slug,
+        payments,
+        amount_paid,
+        conflicts,
+        overlapping_pending,
+        guest_details,
+    }))
+}
+
+/// The guest's ID photo. Private: never cached, and every view is written to the audit log.
+#[utoipa::path(get, path = "/api/admin/bookings/{id}/id-photo", tag = "admin", params(("id" = Uuid, Path)),
+    responses((status = 200, content_type = "image/jpeg", body = Vec<u8>), (status = 404, body = crate::error::ErrorBody)))]
+pub async fn id_photo(
+    State(s): State<AppState>,
+    u: AdminUser,
+    Path(id): Path<Uuid>,
+    headers: axum::http::HeaderMap,
+) -> AppResult<axum::response::Response> {
+    use axum::response::IntoResponse;
+    let row: Option<(Vec<u8>, String)> =
+        sqlx::query_as("SELECT id_photo, id_photo_type FROM booking_guest_details WHERE booking_id = $1 AND id_photo IS NOT NULL")
+            .bind(id)
+            .fetch_optional(&s.pool)
+            .await?;
+    let (bytes, ct) = row.ok_or_else(|| AppError::not_found("ID photo"))?;
+    let ip = super::util::ip(&headers, &s);
+    crate::security::audit(
+        &s.pool,
+        Some(u.id),
+        "booking.id_photo_viewed",
+        "Booking",
+        Some(id.to_string()),
+        None,
+        ip.as_deref(),
+    )
+    .await;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, ct),
+            (
+                axum::http::header::CACHE_CONTROL,
+                "private, no-store".to_string(),
+            ),
+            (
+                axum::http::header::X_CONTENT_TYPE_OPTIONS,
+                "nosniff".to_string(),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                "inline; filename=\"guest-id\"".to_string(),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -187,7 +314,11 @@ pub struct AdminBookingBody {
 
 /// Create a CONFIRMED booking (e.g. taken by phone). Same locking & checks as guest requests.
 #[utoipa::path(post, path = "/api/admin/bookings", tag = "admin", operation_id = "admin_booking_create", request_body = AdminBookingBody, responses((status = 201, body = Booking), (status = 409, body = crate::error::ErrorBody)))]
-pub async fn create(State(s): State<AppState>, u: AdminUser, ApiJson(body): ApiJson<AdminBookingBody>) -> AppResult<(StatusCode, Json<Booking>)> {
+pub async fn create(
+    State(s): State<AppState>,
+    u: AdminUser,
+    ApiJson(body): ApiJson<AdminBookingBody>,
+) -> AppResult<(StatusCode, Json<Booking>)> {
     let mut e = Errors::default();
     let a = util::date(&mut e, "checkIn", &body.check_in);
     let b = util::date(&mut e, "checkOut", &body.check_out);
@@ -203,10 +334,20 @@ pub async fn create(State(s): State<AppState>, u: AdminUser, ApiJson(body): ApiJ
         guest_message: None,
         internal_notes: util::opt_text(&mut e, "internalNotes", &body.internal_notes, 4000),
         guest_id: None,
+        details: None,
     };
     e.finish()?;
     let booking = service::create_booking(&s.pool, &input, Source::Admin, true, Utc::now()).await?;
-    audit(&s.pool, Some(u.id), "booking.created_by_admin", "Booking", Some(booking.id.to_string()), Some(serde_json::json!({"reference": booking.reference})), None).await;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "booking.created_by_admin",
+        "Booking",
+        Some(booking.id.to_string()),
+        Some(serde_json::json!({"reference": booking.reference})),
+        None,
+    )
+    .await;
     Ok((StatusCode::CREATED, Json(booking)))
 }
 
@@ -220,14 +361,38 @@ pub struct NotifyFlag {
 
 #[utoipa::path(post, path = "/api/admin/bookings/{id}/confirm", tag = "admin", params(("id" = Uuid, Path)), request_body = NotifyFlag,
     responses((status = 200, body = Booking), (status = 409, description = "Conflict: dates no longer available or wrong state", body = crate::error::ErrorBody)))]
-pub async fn confirm(State(s): State<AppState>, u: AdminUser, Path(id): Path<Uuid>, ApiJson(flag): ApiJson<NotifyFlag>) -> AppResult<Json<Booking>> {
+pub async fn confirm(
+    State(s): State<AppState>,
+    u: AdminUser,
+    Path(id): Path<Uuid>,
+    ApiJson(flag): ApiJson<NotifyFlag>,
+) -> AppResult<Json<Booking>> {
     // Refresh external calendars first (best effort) so a just-made Airbnb booking is seen.
-    let pid: Option<Uuid> = sqlx::query_scalar("SELECT property_id FROM bookings WHERE id = $1").bind(id).fetch_optional(&s.pool).await?;
+    let pid: Option<Uuid> = sqlx::query_scalar("SELECT property_id FROM bookings WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&s.pool)
+        .await?;
     if let Some(pid) = pid {
-        crate::calendar::sync::refresh_stale(&s.pool, s.feeds.as_ref(), pid, std::time::Duration::from_secs(5 * 60), std::time::Duration::from_secs(8)).await;
+        crate::calendar::sync::refresh_stale(
+            &s.pool,
+            s.feeds.as_ref(),
+            pid,
+            std::time::Duration::from_secs(5 * 60),
+            std::time::Duration::from_secs(8),
+        )
+        .await;
     }
     let b = service::confirm_booking(&s.pool, id).await?;
-    audit(&s.pool, Some(u.id), "booking.confirmed", "Booking", Some(id.to_string()), None, None).await;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "booking.confirmed",
+        "Booking",
+        Some(id.to_string()),
+        None,
+        None,
+    )
+    .await;
     if flag.notify.unwrap_or(true) {
         let (pool, m, b2) = (s.pool.clone(), s.mailer.clone(), b.clone());
         tokio::spawn(async move { crate::notify::booking_confirmed(&m, &pool, &b2).await });
@@ -236,11 +401,27 @@ pub async fn confirm(State(s): State<AppState>, u: AdminUser, Path(id): Path<Uui
 }
 
 #[utoipa::path(post, path = "/api/admin/bookings/{id}/cancel", tag = "admin", params(("id" = Uuid, Path)), request_body = NotifyFlag, responses((status = 200, body = Booking)))]
-pub async fn cancel(State(s): State<AppState>, u: AdminUser, Path(id): Path<Uuid>, ApiJson(flag): ApiJson<NotifyFlag>) -> AppResult<Json<Booking>> {
+pub async fn cancel(
+    State(s): State<AppState>,
+    u: AdminUser,
+    Path(id): Path<Uuid>,
+    ApiJson(flag): ApiJson<NotifyFlag>,
+) -> AppResult<Json<Booking>> {
     let f = flag;
-    let reason = f.reason.map(|r| util::clean(&r).chars().take(500).collect());
+    let reason = f
+        .reason
+        .map(|r| util::clean(&r).chars().take(500).collect());
     let b = service::cancel_booking(&s.pool, id, reason).await?;
-    audit(&s.pool, Some(u.id), "booking.cancelled", "Booking", Some(id.to_string()), Some(serde_json::json!({"reason": b.cancel_reason}))  , None).await;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "booking.cancelled",
+        "Booking",
+        Some(id.to_string()),
+        Some(serde_json::json!({"reason": b.cancel_reason})),
+        None,
+    )
+    .await;
     if f.notify.unwrap_or(true) {
         let (pool, m, b2) = (s.pool.clone(), s.mailer.clone(), b.clone());
         tokio::spawn(async move { crate::notify::booking_cancelled(&m, &pool, &b2).await });
@@ -249,9 +430,22 @@ pub async fn cancel(State(s): State<AppState>, u: AdminUser, Path(id): Path<Uuid
 }
 
 #[utoipa::path(post, path = "/api/admin/bookings/{id}/complete", tag = "admin", params(("id" = Uuid, Path)), responses((status = 200, body = Booking)))]
-pub async fn complete(State(s): State<AppState>, u: AdminUser, Path(id): Path<Uuid>) -> AppResult<Json<Booking>> {
+pub async fn complete(
+    State(s): State<AppState>,
+    u: AdminUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<Json<Booking>> {
     let b = service::complete_booking(&s.pool, id, Utc::now()).await?;
-    audit(&s.pool, Some(u.id), "booking.completed", "Booking", Some(id.to_string()), None, None).await;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "booking.completed",
+        "Booking",
+        Some(id.to_string()),
+        None,
+        None,
+    )
+    .await;
     Ok(Json(b))
 }
 
@@ -269,21 +463,42 @@ pub struct BookingPatch {
 
 /// Update guest details, notes or payment status (dates are changed by cancel + rebook).
 #[utoipa::path(patch, path = "/api/admin/bookings/{id}", tag = "admin", operation_id = "admin_booking_update", params(("id" = Uuid, Path)), request_body = BookingPatch, responses((status = 200, body = Booking)))]
-pub async fn update(State(s): State<AppState>, u: AdminUser, Path(id): Path<Uuid>, ApiJson(p): ApiJson<BookingPatch>) -> AppResult<Json<Booking>> {
+pub async fn update(
+    State(s): State<AppState>,
+    u: AdminUser,
+    Path(id): Path<Uuid>,
+    ApiJson(p): ApiJson<BookingPatch>,
+) -> AppResult<Json<Booking>> {
     let cur = load(&s, id).await?;
     let mut e = Errors::default();
-    let name = p.guest_name.as_deref().map(|v| util::text(&mut e, "guestName", v, 2, 120));
-    let email = p.guest_email.as_deref().map(|v| util::email(&mut e, "guestEmail", v));
-    let phone = p.guest_phone.as_deref().map(|v| util::phone(&mut e, "guestPhone", v));
-    let notes = p.internal_notes.as_deref().map(|v| util::text(&mut e, "internalNotes", v, 0, 4000));
+    let name = p
+        .guest_name
+        .as_deref()
+        .map(|v| util::text(&mut e, "guestName", v, 2, 120));
+    let email = p
+        .guest_email
+        .as_deref()
+        .map(|v| util::email(&mut e, "guestEmail", v));
+    let phone = p
+        .guest_phone
+        .as_deref()
+        .map(|v| util::phone(&mut e, "guestPhone", v));
+    let notes = p
+        .internal_notes
+        .as_deref()
+        .map(|v| util::text(&mut e, "internalNotes", v, 0, 4000));
     if let Some(g) = p.guests {
-        let max: i32 = sqlx::query_scalar("SELECT max_guests FROM properties WHERE id = $1").bind(cur.property_id).fetch_one(&s.pool).await?;
+        let max: i32 = sqlx::query_scalar("SELECT max_guests FROM properties WHERE id = $1")
+            .bind(cur.property_id)
+            .fetch_one(&s.pool)
+            .await?;
         util::int_range(&mut e, "guests", g as i64, 1, max as i64);
     }
     if let Some(ps) = p.payment_status.as_deref()
-        && !["UNPAID", "PARTIALLY_PAID", "PAID", "REFUNDED"].contains(&ps) {
-            e.add("paymentStatus", "Invalid payment status");
-        }
+        && !["UNPAID", "PARTIALLY_PAID", "PAID", "REFUNDED"].contains(&ps)
+    {
+        e.add("paymentStatus", "Invalid payment status");
+    }
     e.finish()?;
     let b: Booking = sqlx::query_as(concat!(
         "UPDATE bookings SET guest_name = COALESCE($2, guest_name), guest_email = COALESCE($3, guest_email), guest_phone = COALESCE($4, guest_phone),
@@ -300,7 +515,16 @@ pub async fn update(State(s): State<AppState>, u: AdminUser, Path(id): Path<Uuid
     .bind(p.payment_status)
     .fetch_one(&s.pool)
     .await?;
-    audit(&s.pool, Some(u.id), "booking.updated", "Booking", Some(id.to_string()), None, None).await;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "booking.updated",
+        "Booking",
+        Some(id.to_string()),
+        None,
+        None,
+    )
+    .await;
     Ok(Json(b))
 }
 
@@ -316,7 +540,12 @@ pub struct PaymentBody {
 
 /// Record a manual payment; the booking's payment status is recalculated.
 #[utoipa::path(post, path = "/api/admin/bookings/{id}/payments", tag = "admin", params(("id" = Uuid, Path)), request_body = PaymentBody, responses((status = 201, body = PaymentDto)))]
-pub async fn add_payment(State(s): State<AppState>, u: AdminUser, Path(id): Path<Uuid>, ApiJson(p): ApiJson<PaymentBody>) -> AppResult<(StatusCode, Json<PaymentDto>)> {
+pub async fn add_payment(
+    State(s): State<AppState>,
+    u: AdminUser,
+    Path(id): Path<Uuid>,
+    ApiJson(p): ApiJson<PaymentBody>,
+) -> AppResult<(StatusCode, Json<PaymentDto>)> {
     let b = load(&s, id).await?;
     let mut e = Errors::default();
     if p.amount == 0 || p.amount.abs() > 100_000_000 {
@@ -340,7 +569,12 @@ pub async fn add_payment(State(s): State<AppState>, u: AdminUser, Path(id): Path
     .bind(notes)
     .fetch_one(&mut *tx)
     .await?;
-    let paid: i64 = sqlx::query_scalar("SELECT COALESCE(sum(amount), 0)::bigint FROM payments WHERE booking_id = $1").bind(id).fetch_one(&mut *tx).await?;
+    let paid: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(sum(amount), 0)::bigint FROM payments WHERE booking_id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
     let status = if paid <= 0 {
         if p.amount < 0 { "REFUNDED" } else { "UNPAID" }
     } else if paid >= b.total_amount {
@@ -348,9 +582,22 @@ pub async fn add_payment(State(s): State<AppState>, u: AdminUser, Path(id): Path
     } else {
         "PARTIALLY_PAID"
     };
-    sqlx::query("UPDATE bookings SET payment_status = $2 WHERE id = $1").bind(id).bind(status).execute(&mut *tx).await?;
+    sqlx::query("UPDATE bookings SET payment_status = $2 WHERE id = $1")
+        .bind(id)
+        .bind(status)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
-    audit(&s.pool, Some(u.id), "payment.recorded", "Booking", Some(id.to_string()), Some(serde_json::json!({"amount": p.amount, "method": p.method})), None).await;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "payment.recorded",
+        "Booking",
+        Some(id.to_string()),
+        Some(serde_json::json!({"amount": p.amount, "method": p.method})),
+        None,
+    )
+    .await;
     Ok((StatusCode::CREATED, Json(pay)))
 }
 
@@ -381,7 +628,11 @@ pub struct CalendarEntry {
 
 /// All events for the admin calendar, typed by source.
 #[utoipa::path(get, path = "/api/admin/calendar", tag = "admin", params(CalendarQuery), responses((status = 200, body = Vec<CalendarEntry>)))]
-pub async fn calendar(State(s): State<AppState>, _u: AdminUser, Query(q): Query<CalendarQuery>) -> AppResult<Json<Vec<CalendarEntry>>> {
+pub async fn calendar(
+    State(s): State<AppState>,
+    _u: AdminUser,
+    Query(q): Query<CalendarQuery>,
+) -> AppResult<Json<Vec<CalendarEntry>>> {
     if q.to <= q.from || (q.to - q.from).num_days() > 400 {
         return Err(AppError::bad_request("Invalid range (max 400 days)"));
     }
@@ -430,7 +681,11 @@ pub struct BlockDto {
 /// Manually block dates. Blocks that overlap confirmed bookings are allowed (harmless) but
 /// reported; they are exported to Airbnb.
 #[utoipa::path(post, path = "/api/admin/blocks", tag = "admin", request_body = BlockBody, responses((status = 201, body = BlockDto)))]
-pub async fn create_block(State(s): State<AppState>, u: AdminUser, ApiJson(b): ApiJson<BlockBody>) -> AppResult<(StatusCode, Json<BlockDto>)> {
+pub async fn create_block(
+    State(s): State<AppState>,
+    u: AdminUser,
+    ApiJson(b): ApiJson<BlockBody>,
+) -> AppResult<(StatusCode, Json<BlockDto>)> {
     let mut e = Errors::default();
     let a = util::date(&mut e, "startDate", &b.start_date);
     let z = util::date(&mut e, "endDate", &b.end_date);
@@ -457,16 +712,41 @@ pub async fn create_block(State(s): State<AppState>, u: AdminUser, ApiJson(b): A
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
-    audit(&s.pool, Some(u.id), "block.created", "Property", Some(b.property_id.to_string()), Some(serde_json::json!({"start": a, "end": z}))  , None).await;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "block.created",
+        "Property",
+        Some(b.property_id.to_string()),
+        Some(serde_json::json!({"start": a, "end": z})),
+        None,
+    )
+    .await;
     Ok((StatusCode::CREATED, Json(block)))
 }
 
 #[utoipa::path(delete, path = "/api/admin/blocks/{id}", tag = "admin", params(("id" = Uuid, Path)), responses((status = 204)))]
-pub async fn delete_block(State(s): State<AppState>, u: AdminUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
-    let r = sqlx::query("DELETE FROM blocked_dates WHERE id = $1").bind(id).execute(&s.pool).await?;
+pub async fn delete_block(
+    State(s): State<AppState>,
+    u: AdminUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    let r = sqlx::query("DELETE FROM blocked_dates WHERE id = $1")
+        .bind(id)
+        .execute(&s.pool)
+        .await?;
     if r.rows_affected() == 0 {
         return Err(AppError::not_found("Block"));
     }
-    audit(&s.pool, Some(u.id), "block.deleted", "BlockedDate", Some(id.to_string()), None, None).await;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "block.deleted",
+        "BlockedDate",
+        Some(id.to_string()),
+        None,
+        None,
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }

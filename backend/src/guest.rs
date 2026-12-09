@@ -7,8 +7,8 @@
 //!    represents someone who has proved they own the address.
 
 use axum::extract::{FromRequestParts, OptionalFromRequestParts};
-use axum::http::request::Parts;
 use axum::http::HeaderMap;
+use axum::http::request::Parts;
 use serde::Serialize;
 use sqlx::{FromRow, PgPool};
 use std::time::Duration;
@@ -48,7 +48,9 @@ pub fn clear_guest_cookie(secure: bool) -> String {
 }
 
 async fn guest_from_headers(pool: &PgPool, headers: &HeaderMap) -> AppResult<Option<GuestUser>> {
-    let Some(token) = cookie_value(headers, GUEST_COOKIE) else { return Ok(None) };
+    let Some(token) = cookie_value(headers, GUEST_COOKIE) else {
+        return Ok(None);
+    };
     if token.len() > 200 {
         return Ok(None);
     }
@@ -65,20 +67,33 @@ async fn guest_from_headers(pool: &PgPool, headers: &HeaderMap) -> AppResult<Opt
 
 impl FromRequestParts<AppState> for GuestUser {
     type Rejection = AppError;
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        guest_from_headers(&state.pool, &parts.headers).await?.ok_or_else(AppError::unauthorized)
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        guest_from_headers(&state.pool, &parts.headers)
+            .await?
+            .ok_or_else(AppError::unauthorized)
     }
 }
 
 /// `Option<GuestUser>`: signed-in guest if any (never rejects for a missing/expired cookie).
 impl OptionalFromRequestParts<AppState> for GuestUser {
     type Rejection = AppError;
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Option<Self>, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Option<Self>, Self::Rejection> {
         guest_from_headers(&state.pool, &parts.headers).await
     }
 }
 
-pub async fn create_guest_session(pool: &PgPool, guest_id: Uuid, ip: Option<&str>, ua: Option<&str>) -> AppResult<String> {
+pub async fn create_guest_session(
+    pool: &PgPool,
+    guest_id: Uuid,
+    ip: Option<&str>,
+    ua: Option<&str>,
+) -> AppResult<String> {
     let token = new_token();
     sqlx::query(
         "INSERT INTO guest_sessions (token_hash, guest_id, expires_at, ip, user_agent) VALUES ($1, $2, now() + make_interval(secs => $3), $4, $5)",
@@ -95,10 +110,19 @@ pub async fn create_guest_session(pool: &PgPool, guest_id: Uuid, ip: Option<&str
 
 /// Issue a single-use email token (VERIFY or RESET); earlier unused tokens of the same
 /// purpose are invalidated so only the latest link works.
-pub async fn issue_token(pool: &PgPool, guest_id: Uuid, purpose: &str, ttl: Duration) -> AppResult<String> {
+pub async fn issue_token(
+    pool: &PgPool,
+    guest_id: Uuid,
+    purpose: &str,
+    ttl: Duration,
+) -> AppResult<String> {
     let token = new_token();
     let mut tx = pool.begin().await?;
-    sqlx::query("DELETE FROM guest_tokens WHERE guest_id = $1 AND purpose = $2").bind(guest_id).bind(purpose).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM guest_tokens WHERE guest_id = $1 AND purpose = $2")
+        .bind(guest_id)
+        .bind(purpose)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("INSERT INTO guest_tokens (token_hash, guest_id, purpose, expires_at) VALUES ($1, $2, $3, now() + make_interval(secs => $4))")
         .bind(token_hash(&token))
         .bind(guest_id)

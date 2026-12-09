@@ -101,14 +101,29 @@ pub fn merge_ranges(mut ranges: Vec<DateRange>) -> Vec<DateRange> {
 
 /// Unavailable ranges without source details (for the public calendar). UI hint only —
 /// the server always re-checks inside a locked transaction.
-pub async fn unavailable_ranges(conn: &mut PgConnection, property_id: Uuid, from: NaiveDate, to: NaiveDate) -> sqlx::Result<Vec<DateRange>> {
+pub async fn unavailable_ranges(
+    conn: &mut PgConnection,
+    property_id: Uuid,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> sqlx::Result<Vec<DateRange>> {
     let c = find_conflicts(conn, property_id, from, to, None).await?;
-    Ok(merge_ranges(c.into_iter().map(|c| DateRange { start: c.start.max(from), end: c.end.min(to) }).collect()))
+    Ok(merge_ranges(
+        c.into_iter()
+            .map(|c| DateRange {
+                start: c.start.max(from),
+                end: c.end.min(to),
+            })
+            .collect(),
+    ))
 }
 
 /// Serialise availability-changing writes for one property. Transaction-scoped, so it is
 /// released at COMMIT/ROLLBACK (also safe behind a transaction-mode pooler).
-pub async fn lock_property_calendar(conn: &mut PgConnection, property_id: Uuid) -> sqlx::Result<()> {
+pub async fn lock_property_calendar(
+    conn: &mut PgConnection,
+    property_id: Uuid,
+) -> sqlx::Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))::text")
         .bind(format!("lakeviewstay:property:{property_id}"))
         .execute(conn)
@@ -120,12 +135,20 @@ pub async fn lock_property_calendar(conn: &mut PgConnection, property_id: Uuid) 
 mod tests {
     use super::*;
     fn r(a: &str, b: &str) -> DateRange {
-        DateRange { start: a.parse().unwrap(), end: b.parse().unwrap() }
+        DateRange {
+            start: a.parse().unwrap(),
+            end: b.parse().unwrap(),
+        }
     }
     #[test]
     fn merges() {
         assert_eq!(
-            merge_ranges(vec![r("2026-01-05", "2026-01-07"), r("2026-01-01", "2026-01-03"), r("2026-01-03", "2026-01-04"), r("2026-01-06", "2026-01-09")]),
+            merge_ranges(vec![
+                r("2026-01-05", "2026-01-07"),
+                r("2026-01-01", "2026-01-03"),
+                r("2026-01-03", "2026-01-04"),
+                r("2026-01-06", "2026-01-09")
+            ]),
             vec![r("2026-01-01", "2026-01-04"), r("2026-01-05", "2026-01-09")]
         );
     }

@@ -68,6 +68,14 @@ Tests prove this against a real PostgreSQL. In `backend/tests/booking.rs`, 20 co
 - **Overlap warnings:** if an imported Airbnb reservation overlaps a confirmed direct booking, it is flagged in the sync result, on the booking page and in the logs.
 - **Not real-time.** iCal is polling on both sides: we import every 30 minutes, and Airbnb refreshes its imports on its own schedule, typically every few hours. A short double-booking window between platforms is therefore possible. Confirm requests promptly. Airbnb offers no real-time API to individual hosts.
 
+### Guest details and ID (for damage claims)
+
+- With every website request, guests give their **permanent address**, an **emergency contact** (name and phone), the **names of the other adults** staying, and a **photo of their NID, passport or driving licence**. They must also tick: "*I confirm these details are true. I agree to the house rules, and I will pay for any damage to, or loss of, the apartment, its furniture or its contents during my stay.*" The exact wording and the time they agreed are saved with the booking.
+- The browser shrinks the ID photo to a JPEG of at most 1800 px (typically 100–300 KB) before upload, which also removes location data. The server accepts only real JPEG/PNG/WebP images, up to 5 MB.
+- These details live in their own table (`booking_guest_details`) and are shown **only in the admin**, on the booking page ("Guest identity"). The ID photo appears only when you click "Show ID photo"; it is never cached, and every view is written to the audit log. Guests' own account pages, the status lookup and emails never include them.
+- **ID photos are deleted automatically** 90 days after check-out, or 30 days after a request is declined or cancelled; the rest of the record stays. Change `KEEP_ID_DAYS_*` in `backend/src/booking/details.rs` if you need a different period.
+- Bookings you add yourself in the admin don't need these details.
+
 ### Guest accounts
 
 - Customers create an account with name, email, optional phone and a password (at least 10 characters). Before they can sign in they open the link in a **verification email** and enter their password. Requiring both the inbox and the password means someone who signs up with another person's email can't take the account over when the real owner clicks the link; the owner reclaims the address with "forgot password". Password reset works by emailed link (valid 1 hour, single use) and signs the account out everywhere.
@@ -214,7 +222,7 @@ Health check: `GET /healthz` returns `{"status":"ok","database":true}`.
 
 - **Public site:**
   - Homepage with hero and search, featured stays, why-choose section, amenities, location map, real published reviews only, FAQ (with FAQPage JSON-LD), CTA and footer.
-  - Listings with date, guest, bedroom and amenity filters, "only available", and sorting.
+  - Listings with date, guest and bedroom filters, "only available", and sorting.
   - Property pages: gallery with lightbox, details, amenities, rules, map, reviews, a live availability calendar, a booking widget with a price breakdown, WhatsApp contact, `Apartment` JSON-LD, Open Graph and canonical URLs.
   - Booking-status lookup; sitemap, robots and 404 pages.
 - **Guest accounts:** sign-up with email verification, sign-in, forgot and reset password, profile and password settings, a list of their bookings with full stay details, withdrawing pending requests, and auto-filled booking for signed-in guests.

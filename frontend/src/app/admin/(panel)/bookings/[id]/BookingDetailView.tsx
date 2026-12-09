@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { AlertTriangle, Ban, Check, ChevronLeft, CircleCheckBig, Mail, MessageCircle, Phone, Save } from "lucide-react";
+import { AlertTriangle, Ban, Check, ChevronLeft, CircleCheckBig, Eye, IdCard, Mail, MessageCircle, Phone, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -122,6 +122,8 @@ export function BookingDetailView({ id }: { id: string }) {
             </CardContent>
           </Card>
 
+          {data.guestDetails && <GuestIdentityCard id={id} g={data.guestDetails} adults={[b.guestName, ...data.guestDetails.otherAdults]} />}
+
           <Card>
             <CardHeader><CardTitle>Guest & notes</CardTitle></CardHeader>
             <CardContent>
@@ -217,5 +219,47 @@ export function BookingDetailView({ id }: { id: string }) {
         </div>
       </div>
     </>
+  );
+}
+
+/** Identity details the guest gave with the request. The ID photo loads only when asked for (each view is audited). */
+function GuestIdentityCard({ id, g, adults }: { id: string; g: Schemas["GuestDetailsDto"]; adults: string[] }) {
+  const [showId, setShowId] = useState(false);
+  const photoUrl = `/api/admin/bookings/${id}/id-photo`;
+  return (
+    <Card>
+      <CardHeader><CardTitle className="flex items-center gap-2"><IdCard className="size-5" /> Guest identity</CardTitle></CardHeader>
+      <CardContent className="space-y-4 text-sm">
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <div><dt className="text-muted-foreground">Home address</dt><dd className="whitespace-pre-line font-medium">{g.homeAddress}</dd></div>
+          <div>
+            <dt className="text-muted-foreground">Emergency contact</dt>
+            <dd className="font-medium">{g.emergencyName} · <a className="hover:text-primary" href={`tel:${g.emergencyPhone.replace(/\s/g, "")}`}>{g.emergencyPhone}</a></dd>
+          </div>
+          <div className="sm:col-span-2">
+            <dt className="text-muted-foreground">Adults staying ({adults.length})</dt>
+            <dd className="font-medium">{adults.join(", ")}</dd>
+          </div>
+        </dl>
+        <div>
+          <p className="text-muted-foreground">ID photo</p>
+          {g.hasIdPhoto ? (
+            showId ? (
+              <a href={photoUrl} target="_blank" rel="noopener noreferrer" className="mt-2 block" title="Open full size">
+                {/* eslint-disable-next-line @next/next/no-img-element -- private, uncached admin-only image */}
+                <img src={photoUrl} alt={`ID provided by ${adults[0]}`} className="max-h-80 rounded-lg border object-contain" />
+              </a>
+            ) : (
+              <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => setShowId(true)}><Eye className="size-4" /> Show ID photo</Button>
+            )
+          ) : (
+            <p className="mt-1 font-medium">{g.idPhotoPurgedAt ? `Deleted ${fmtDate(g.idPhotoPurgedAt.slice(0, 10))} (keep period ended)` : "Not provided"}</p>
+          )}
+        </div>
+        <p className="rounded-lg bg-muted p-3 text-xs leading-relaxed">
+          <span className="font-semibold">Agreed {fmtDateTime(g.termsAcceptedAt)}:</span> “{g.termsText}”
+        </p>
+      </CardContent>
+    </Card>
   );
 }

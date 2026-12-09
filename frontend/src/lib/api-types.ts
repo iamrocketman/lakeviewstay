@@ -359,6 +359,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/bookings/{id}/id-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The guest's ID photo. Private: never cached, and every view is written to the audit log. */
+        get: operations["id_photo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/bookings/{id}/payments": {
         parameters: {
             query?: never;
@@ -754,6 +771,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/booking-terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The agreement shown on the booking form, and how long ID photos are kept. */
+        get: operations["booking_terms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bookings": {
         parameters: {
             query?: never;
@@ -1117,6 +1151,7 @@ export interface components {
             booking: components["schemas"]["Booking"];
             /** @description Other bookings/blocks/external events overlapping this one (for PENDING review) */
             conflicts: components["schemas"]["Conflict"][];
+            guestDetails?: components["schemas"]["GuestDetailsDto"] | null;
             /** @description Other PENDING requests for overlapping dates */
             overlappingPending: string[];
             payments: components["schemas"]["PaymentDto"][];
@@ -1160,16 +1195,26 @@ export interface components {
             paymentStatus?: string | null;
         };
         BookingRequestBody: {
+            /** @description Must be true: house rules + liability for damage (see `GET /api/booking-terms`) */
+            acceptTerms?: boolean;
             /** @description YYYY-MM-DD */
             checkIn: string;
             /** @description YYYY-MM-DD (checkout day, exclusive) */
             checkOut: string;
+            emergencyName?: string;
+            emergencyPhone?: string;
             guestEmail: string;
             guestMessage?: string | null;
             guestName: string;
             guestPhone: string;
             /** Format: int32 */
             guests: number;
+            /** @description Permanent home address */
+            homeAddress?: string;
+            /** @description Photo of NID / passport / driving licence: base64 or a `data:image/...;base64,` URL (max 5 MB) */
+            idPhoto?: string;
+            /** @description Names of the other adults staying (children can be left out) */
+            otherAdults?: string[];
             /** Format: uuid */
             propertyId: string;
             /** @description Honeypot — must be empty */
@@ -1192,6 +1237,14 @@ export interface components {
             status: string;
             /** Format: int64 */
             totalAmount: number;
+        };
+        BookingTerms: {
+            /** Format: int32 */
+            keepIdDaysAfterStay: number;
+            /** Format: int32 */
+            keepIdDaysIfCancelled: number;
+            /** @description The statement guests tick (saved word-for-word with each request) */
+            text: string;
         };
         CalendarBody: {
             name?: string | null;
@@ -1360,6 +1413,19 @@ export interface components {
             status: string;
             /** Format: int64 */
             totalAmount: number;
+        };
+        GuestDetailsDto: {
+            emergencyName: string;
+            emergencyPhone: string;
+            /** @description The photo itself is at `GET /api/admin/bookings/{id}/id-photo` */
+            hasIdPhoto: boolean;
+            homeAddress: string;
+            /** Format: date-time */
+            idPhotoPurgedAt?: string | null;
+            otherAdults: string[];
+            /** Format: date-time */
+            termsAcceptedAt: string;
+            termsText: string;
         };
         GuestLoginBody: {
             email: string;
@@ -2469,6 +2535,35 @@ export interface operations {
             };
         };
     };
+    id_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": number[];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     add_payment: {
         parameters: {
             query?: never;
@@ -3207,6 +3302,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    booking_terms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingTerms"];
                 };
             };
         };

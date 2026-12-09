@@ -1,9 +1,9 @@
 //! One error contract for the whole API: `{ "code", "message", "field"?, ... }`.
 
 use axum::{
+    Json,
     http::StatusCode,
     response::{IntoResponse, Response},
-    Json,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -49,7 +49,14 @@ pub type AppResult<T> = Result<T, AppError>;
 
 impl AppError {
     pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
-        AppError::Coded(Box::new(Coded { status, code, message: message.into(), field: None, errors: None, data: None }))
+        AppError::Coded(Box::new(Coded {
+            status,
+            code,
+            message: message.into(),
+            field: None,
+            errors: None,
+            data: None,
+        }))
     }
     pub fn with_field(mut self, f: impl Into<String>) -> Self {
         if let AppError::Coded(c) = &mut self {
@@ -74,10 +81,18 @@ impl AppError {
         }))
     }
     pub fn not_found(what: &str) -> Self {
-        Self::new(StatusCode::NOT_FOUND, "NOT_FOUND", format!("{what} not found"))
+        Self::new(
+            StatusCode::NOT_FOUND,
+            "NOT_FOUND",
+            format!("{what} not found"),
+        )
     }
     pub fn unauthorized() -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "UNAUTHENTICATED", "Please sign in")
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "UNAUTHENTICATED",
+            "Please sign in",
+        )
     }
     pub fn forbidden(msg: &str) -> Self {
         Self::new(StatusCode::FORBIDDEN, "FORBIDDEN", msg)
@@ -98,22 +113,56 @@ impl AppError {
 
 /// SQLSTATE of a database error, if any.
 pub fn sqlstate(e: &sqlx::Error) -> Option<String> {
-    e.as_database_error().and_then(|d| d.code()).map(|c| c.to_string())
+    e.as_database_error()
+        .and_then(|d| d.code())
+        .map(|c| c.to_string())
 }
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         match self {
             AppError::Coded(c) => {
-                let Coded { status, code, message, field, errors, data } = *c;
-                (status, Json(ErrorBody { code, message, field, errors, data })).into_response()
+                let Coded {
+                    status,
+                    code,
+                    message,
+                    field,
+                    errors,
+                    data,
+                } = *c;
+                (
+                    status,
+                    Json(ErrorBody {
+                        code,
+                        message,
+                        field,
+                        errors,
+                        data,
+                    }),
+                )
+                    .into_response()
             }
             AppError::Db(e) => {
                 // Never leak SQL details to clients.
                 match sqlstate(&e).as_deref() {
-                    Some("23P01") => AppError::new(StatusCode::CONFLICT, "DATES_UNAVAILABLE", "Those dates overlap a confirmed booking").into_response(),
-                    Some("23505") => AppError::new(StatusCode::CONFLICT, "DUPLICATE", "A record with that value already exists").into_response(),
-                    Some("23503") => AppError::new(StatusCode::CONFLICT, "IN_USE", "This record is referenced by other data").into_response(),
+                    Some("23P01") => AppError::new(
+                        StatusCode::CONFLICT,
+                        "DATES_UNAVAILABLE",
+                        "Those dates overlap a confirmed booking",
+                    )
+                    .into_response(),
+                    Some("23505") => AppError::new(
+                        StatusCode::CONFLICT,
+                        "DUPLICATE",
+                        "A record with that value already exists",
+                    )
+                    .into_response(),
+                    Some("23503") => AppError::new(
+                        StatusCode::CONFLICT,
+                        "IN_USE",
+                        "This record is referenced by other data",
+                    )
+                    .into_response(),
                     _ => {
                         tracing::error!(error = %e, "database error");
                         internal()
@@ -131,7 +180,13 @@ impl IntoResponse for AppError {
 fn internal() -> Response {
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        Json(ErrorBody { code: "INTERNAL", message: "Something went wrong. Please try again.".into(), field: None, errors: None, data: None }),
+        Json(ErrorBody {
+            code: "INTERNAL",
+            message: "Something went wrong. Please try again.".into(),
+            field: None,
+            errors: None,
+            data: None,
+        }),
     )
         .into_response()
 }

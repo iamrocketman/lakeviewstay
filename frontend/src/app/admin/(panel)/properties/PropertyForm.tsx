@@ -15,7 +15,7 @@ type Row = Schemas["PropertyRow"];
 
 const EMPTY: Partial<Row> = {
   status: "ACTIVE", city: "Dhaka", area: "Uttara", approxLocation: "Uttara, Dhaka", bedrooms: 1, beds: 1, bathrooms: 1, maxGuests: 2,
-  nightlyPrice: 0, cleaningFee: 0, minNights: 1, maxNights: 30, checkInTime: "14:00", checkOutTime: "11:00", houseRules: [], sortOrder: 0,
+  nightlyPrice: 0, cleaningFee: 0, minNights: 1, maxNights: 30, checkInTime: "13:00", checkOutTime: "11:00", houseRules: [], sortOrder: 0,
 };
 
 function F({ label, name, e, children, hint, className }: { label: string; name: string; e: Record<string, string>; children: React.ReactNode; hint?: string; className?: string }) {

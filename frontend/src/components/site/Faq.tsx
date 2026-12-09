@@ -15,7 +15,11 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "What are the check-in and check-out times?",
-    a: "Times are shown on each apartment's page. If you need an early check-in or late check-out, mention it in your request and we'll do our best.",
+    a: "Check-in is from 1:00 PM and check-out is by 11:00 AM. If you need an early check-in or late check-out, mention it in your request and we'll do our best.",
+  },
+  {
+    q: "What do I need to give when I book?",
+    a: "Your name, phone and email, your permanent address, an emergency contact, the names of the other adults staying, and a photo of your NID, passport or driving licence. Only the owner can see them, and the ID photo is deleted after your stay.",
   },
   {
     q: "How can I check the status of my request?",

@@ -17,8 +17,20 @@ impl<T: DeserializeOwned> FromRequest<AppState> for ApiJson<T> {
         match axum::Json::<T>::from_request(req, state).await {
             Ok(axum::Json(v)) => Ok(ApiJson(v)),
             Err(e) => Err(match e {
-                JsonRejection::MissingJsonContentType(_) => AppError::bad_request("Expected a JSON body"),
-                other => AppError::bad_request(format!("Invalid request body: {}", other.body_text().chars().take(200).collect::<String>())),
+                JsonRejection::MissingJsonContentType(_) => {
+                    AppError::bad_request("Expected a JSON body")
+                }
+                other if other.status() == axum::http::StatusCode::PAYLOAD_TOO_LARGE => {
+                    AppError::new(
+                        axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+                        "TOO_LARGE",
+                        "That upload is too large. Please choose a smaller photo (max 5 MB).",
+                    )
+                }
+                other => AppError::bad_request(format!(
+                    "Invalid request body: {}",
+                    other.body_text().chars().take(200).collect::<String>()
+                )),
             }),
         }
     }
@@ -30,7 +42,12 @@ pub struct Errors(Map<String, Value>);
 
 impl Errors {
     pub fn add(&mut self, field: &str, msg: impl Into<String>) {
-        self.0.entry(field.to_string()).or_insert_with(|| Value::String(msg.into()));
+        self.0
+            .entry(field.to_string())
+            .or_insert_with(|| Value::String(msg.into()));
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
     pub fn finish(self) -> Result<(), AppError> {
         if self.0.is_empty() {
@@ -43,14 +60,25 @@ impl Errors {
 
 /// Trim and strip control characters (keeps \n and \t).
 pub fn clean(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\t').collect::<String>().trim().to_string()
+    s.chars()
+        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 pub fn text(e: &mut Errors, field: &str, v: &str, min: usize, max: usize) -> String {
     let s = clean(v);
     let n = s.chars().count();
     if n < min {
-        e.add(field, if min <= 1 { "This field is required".to_string() } else { format!("Must be at least {min} characters") });
+        e.add(
+            field,
+            if min <= 1 {
+                "This field is required".to_string()
+            } else {
+                format!("Must be at least {min} characters")
+            },
+        );
     } else if n > max {
         e.add(field, format!("Must be at most {max} characters"));
     }
@@ -58,13 +86,21 @@ pub fn text(e: &mut Errors, field: &str, v: &str, min: usize, max: usize) -> Str
 }
 
 pub fn opt_text(e: &mut Errors, field: &str, v: &Option<String>, max: usize) -> Option<String> {
-    v.as_deref().map(|s| text(e, field, s, 0, max)).filter(|s| !s.is_empty())
+    v.as_deref()
+        .map(|s| text(e, field, s, 0, max))
+        .filter(|s| !s.is_empty())
 }
 
 pub fn email(e: &mut Errors, field: &str, v: &str) -> String {
     let s = clean(v).to_lowercase();
     let valid = s.len() <= 200
-        && s.split_once('@').is_some_and(|(l, d)| !l.is_empty() && d.contains('.') && !d.starts_with('.') && !d.ends_with('.') && !s.contains(char::is_whitespace));
+        && s.split_once('@').is_some_and(|(l, d)| {
+            !l.is_empty()
+                && d.contains('.')
+                && !d.starts_with('.')
+                && !d.ends_with('.')
+                && !s.contains(char::is_whitespace)
+        });
     if !valid {
         e.add(field, "Enter a valid email address");
     }
@@ -72,7 +108,10 @@ pub fn email(e: &mut Errors, field: &str, v: &str) -> String {
 }
 
 pub fn phone(e: &mut Errors, field: &str, v: &str) -> String {
-    let s: String = clean(v).chars().filter(|c| !matches!(c, ' ' | '-' | '(' | ')')).collect();
+    let s: String = clean(v)
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '-' | '(' | ')'))
+        .collect();
     let digits = s.strip_prefix('+').unwrap_or(&s);
     if !(8..=15).contains(&digits.len()) || !digits.chars().all(|c| c.is_ascii_digit()) {
         e.add(field, "Enter a valid phone number, e.g. +8801XXXXXXXXX");
@@ -102,7 +141,10 @@ pub fn ip(headers: &HeaderMap, state: &AppState) -> Option<String> {
 }
 
 pub fn user_agent(headers: &HeaderMap) -> Option<String> {
-    headers.get(axum::http::header::USER_AGENT).and_then(|v| v.to_str().ok()).map(String::from)
+    headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(String::from)
 }
 
 #[cfg(test)]
@@ -111,7 +153,10 @@ mod tests {
     #[test]
     fn validators() {
         let mut e = Errors::default();
-        assert_eq!(email(&mut e, "a", " Guest@Example.COM "), "guest@example.com");
+        assert_eq!(
+            email(&mut e, "a", " Guest@Example.COM "),
+            "guest@example.com"
+        );
         assert_eq!(phone(&mut e, "p", "+880 1712-345678"), "+8801712345678");
         assert!(e.finish().is_ok());
         let mut e = Errors::default();

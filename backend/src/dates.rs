@@ -17,9 +17,11 @@ pub fn today_in(tz: Tz, now: DateTime<Utc>) -> NaiveDate {
 
 pub fn add_days(d: NaiveDate, n: i64) -> NaiveDate {
     if n >= 0 {
-        d.checked_add_days(Days::new(n as u64)).expect("date overflow")
+        d.checked_add_days(Days::new(n as u64))
+            .expect("date overflow")
     } else {
-        d.checked_sub_days(Days::new((-n) as u64)).expect("date underflow")
+        d.checked_sub_days(Days::new((-n) as u64))
+            .expect("date underflow")
     }
 }
 
@@ -28,7 +30,12 @@ pub fn nights_between(check_in: NaiveDate, check_out: NaiveDate) -> i64 {
 }
 
 /// Half-open overlap: [a_start, a_end) ∩ [b_start, b_end) ≠ ∅
-pub fn ranges_overlap(a_start: NaiveDate, a_end: NaiveDate, b_start: NaiveDate, b_end: NaiveDate) -> bool {
+pub fn ranges_overlap(
+    a_start: NaiveDate,
+    a_end: NaiveDate,
+    b_start: NaiveDate,
+    b_end: NaiveDate,
+) -> bool {
     a_start < b_end && b_start < a_end
 }
 
@@ -49,9 +56,24 @@ mod tests {
 
     #[test]
     fn half_open_ranges() {
-        assert!(!ranges_overlap(d("2026-05-01"), d("2026-05-03"), d("2026-05-03"), d("2026-05-05")));
-        assert!(ranges_overlap(d("2026-05-01"), d("2026-05-04"), d("2026-05-03"), d("2026-05-05")));
-        assert!(ranges_overlap(d("2026-05-02"), d("2026-05-03"), d("2026-05-01"), d("2026-05-10")));
+        assert!(!ranges_overlap(
+            d("2026-05-01"),
+            d("2026-05-03"),
+            d("2026-05-03"),
+            d("2026-05-05")
+        ));
+        assert!(ranges_overlap(
+            d("2026-05-01"),
+            d("2026-05-04"),
+            d("2026-05-03"),
+            d("2026-05-05")
+        ));
+        assert!(ranges_overlap(
+            d("2026-05-02"),
+            d("2026-05-03"),
+            d("2026-05-01"),
+            d("2026-05-10")
+        ));
     }
 
     #[test]

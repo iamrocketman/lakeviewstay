@@ -42,16 +42,25 @@ pub fn check_stay_rules(
     let nights = nights_between(check_in, check_out);
     if nights < r.min_nights as i64 {
         let s = if r.min_nights == 1 { "" } else { "s" };
-        return v("checkOut", format!("Minimum stay is {} night{s}", r.min_nights));
+        return v(
+            "checkOut",
+            format!("Minimum stay is {} night{s}", r.min_nights),
+        );
     }
     if nights > r.max_nights as i64 {
-        return v("checkOut", format!("Maximum stay is {} nights", r.max_nights));
+        return v(
+            "checkOut",
+            format!("Maximum stay is {} nights", r.max_nights),
+        );
     }
     if guests < 1 {
         return v("guests", "At least 1 guest".into());
     }
     if guests > r.max_guests {
-        return v("guests", format!("This property accommodates up to {} guests", r.max_guests));
+        return v(
+            "guests",
+            format!("This property accommodates up to {} guests", r.max_guests),
+        );
     }
     None
 }
@@ -67,13 +76,24 @@ pub struct PriceQuote {
 }
 
 /// All amounts in whole BDT. Seasonal pricing can later replace `nightly * nights` here.
-pub fn quote(nightly_price: i64, cleaning_fee: i64, check_in: NaiveDate, check_out: NaiveDate) -> Option<PriceQuote> {
+pub fn quote(
+    nightly_price: i64,
+    cleaning_fee: i64,
+    check_in: NaiveDate,
+    check_out: NaiveDate,
+) -> Option<PriceQuote> {
     let nights = nights_between(check_in, check_out);
     if nights <= 0 {
         return None;
     }
     let subtotal = nightly_price.checked_mul(nights)?;
-    Some(PriceQuote { nights, nightly_rate: nightly_price, subtotal, cleaning_fee, total: subtotal.checked_add(cleaning_fee)? })
+    Some(PriceQuote {
+        nights,
+        nightly_rate: nightly_price,
+        subtotal,
+        cleaning_fee,
+        total: subtotal.checked_add(cleaning_fee)?,
+    })
 }
 
 #[cfg(test)]
@@ -82,31 +102,70 @@ mod tests {
     fn d(s: &str) -> NaiveDate {
         s.parse().unwrap()
     }
-    const R: StayRules = StayRules { min_nights: 2, max_nights: 30, max_guests: 4 };
+    const R: StayRules = StayRules {
+        min_nights: 2,
+        max_nights: 30,
+        max_guests: 4,
+    };
     const TODAY: &str = "2026-06-10";
 
     #[test]
     fn min_stay() {
         let e = check_stay_rules(R, d("2026-07-01"), d("2026-07-02"), 2, d(TODAY), false).unwrap();
         assert_eq!(e.message, "Minimum stay is 2 nights");
-        assert!(check_stay_rules(R, d("2026-07-01"), d("2026-07-03"), 2, d(TODAY), false).is_none());
+        assert!(
+            check_stay_rules(R, d("2026-07-01"), d("2026-07-03"), 2, d(TODAY), false).is_none()
+        );
     }
 
     #[test]
     fn other_rules() {
-        assert_eq!(check_stay_rules(R, d("2026-07-01"), d("2026-08-01"), 2, d(TODAY), false).unwrap().field, "checkOut");
-        assert_eq!(check_stay_rules(R, d("2026-07-01"), d("2026-07-05"), 5, d(TODAY), false).unwrap().field, "guests");
-        assert_eq!(check_stay_rules(R, d("2026-06-09"), d("2026-06-12"), 2, d(TODAY), false).unwrap().field, "checkIn");
-        assert_eq!(check_stay_rules(R, d("2026-07-05"), d("2026-07-01"), 2, d(TODAY), false).unwrap().field, "checkOut");
-        assert!(check_stay_rules(R, d("2026-06-10"), d("2026-06-12"), 2, d(TODAY), false).is_none());
-        assert_eq!(check_stay_rules(R, d("2028-06-10"), d("2028-06-12"), 2, d(TODAY), false).unwrap().field, "checkIn");
+        assert_eq!(
+            check_stay_rules(R, d("2026-07-01"), d("2026-08-01"), 2, d(TODAY), false)
+                .unwrap()
+                .field,
+            "checkOut"
+        );
+        assert_eq!(
+            check_stay_rules(R, d("2026-07-01"), d("2026-07-05"), 5, d(TODAY), false)
+                .unwrap()
+                .field,
+            "guests"
+        );
+        assert_eq!(
+            check_stay_rules(R, d("2026-06-09"), d("2026-06-12"), 2, d(TODAY), false)
+                .unwrap()
+                .field,
+            "checkIn"
+        );
+        assert_eq!(
+            check_stay_rules(R, d("2026-07-05"), d("2026-07-01"), 2, d(TODAY), false)
+                .unwrap()
+                .field,
+            "checkOut"
+        );
+        assert!(
+            check_stay_rules(R, d("2026-06-10"), d("2026-06-12"), 2, d(TODAY), false).is_none()
+        );
+        assert_eq!(
+            check_stay_rules(R, d("2028-06-10"), d("2028-06-12"), 2, d(TODAY), false)
+                .unwrap()
+                .field,
+            "checkIn"
+        );
     }
 
     #[test]
     fn pricing() {
         assert_eq!(
             quote(4500, 800, d("2026-12-30"), d("2027-01-02")),
-            Some(PriceQuote { nights: 3, nightly_rate: 4500, subtotal: 13500, cleaning_fee: 800, total: 14300 })
+            Some(PriceQuote {
+                nights: 3,
+                nightly_rate: 4500,
+                subtotal: 13500,
+                cleaning_fee: 800,
+                total: 14300
+            })
         );
         assert_eq!(quote(1, 0, d("2026-01-01"), d("2026-01-01")), None);
     }

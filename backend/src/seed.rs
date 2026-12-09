@@ -50,8 +50,22 @@ pub async fn run(pool: &PgPool) -> anyhow::Result<()> {
     // (slug, name, sort order, public location text, street address, latitude/longitude)
     const FLORETTA: &str = "House 1, Road 1A, Sector 10, Uttara, Dhaka, Bangladesh";
     for (slug, name, order, location, address, coords) in [
-        ("uttara-apartment-1", "Uttara Apartment 1 (placeholder)", 1, "Uttara, Dhaka", "", None),
-        ("uttara-apartment-2", "Floretta Apartments, Sector 10", 2, FLORETTA, FLORETTA, Some((23.879215_f64, 90.387773_f64))),
+        (
+            "uttara-apartment-1",
+            "Uttara Apartment 1 (placeholder)",
+            1,
+            "Uttara, Dhaka",
+            "",
+            None,
+        ),
+        (
+            "uttara-apartment-2",
+            "Floretta Apartments, Sector 10",
+            2,
+            FLORETTA,
+            FLORETTA,
+            Some((23.879215_f64, 90.387773_f64)),
+        ),
     ] {
         let id: Option<uuid::Uuid> = sqlx::query_scalar(
             "INSERT INTO properties (slug, name, is_placeholder, summary, description, approx_location, address_line, latitude, longitude, nightly_price, house_rules, sort_order, ical_export_token)
@@ -78,7 +92,9 @@ pub async fn run(pool: &PgPool) -> anyhow::Result<()> {
                     .bind(id)
                     .execute(pool)
                     .await?;
-                println!("✓ placeholder property created: {slug} (price 0 = not bookable until you set it)");
+                println!(
+                    "✓ placeholder property created: {slug} (price 0 = not bookable until you set it)"
+                );
             }
             None => println!("• property {slug} exists — left unchanged"),
         }

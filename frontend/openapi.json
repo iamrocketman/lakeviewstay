@@ -967,6 +967,51 @@
         }
       }
     },
+    "/api/admin/bookings/{id}/id-photo": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The guest's ID photo. Private: never cached, and every view is written to the audit log.",
+        "operationId": "id_photo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/bookings/{id}/payments": {
       "post": {
         "tags": [
@@ -1920,6 +1965,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/booking-terms": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "The agreement shown on the booking form, and how long ID photos are kept.",
+        "operationId": "booking_terms",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingTerms"
                 }
               }
             }
@@ -3001,6 +3066,17 @@
             },
             "description": "Other bookings/blocks/external events overlapping this one (for PENDING review)"
           },
+          "guestDetails": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GuestDetailsDto",
+                "description": "What the guest gave with a website request (absent for manual bookings and older requests)"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "overlappingPending": {
             "type": "array",
             "items": {
@@ -3156,6 +3232,10 @@
           "guestPhone"
         ],
         "properties": {
+          "acceptTerms": {
+            "type": "boolean",
+            "description": "Must be true: house rules + liability for damage (see `GET /api/booking-terms`)"
+          },
           "checkIn": {
             "type": "string",
             "description": "YYYY-MM-DD"
@@ -3163,6 +3243,12 @@
           "checkOut": {
             "type": "string",
             "description": "YYYY-MM-DD (checkout day, exclusive)"
+          },
+          "emergencyName": {
+            "type": "string"
+          },
+          "emergencyPhone": {
+            "type": "string"
           },
           "guestEmail": {
             "type": "string"
@@ -3182,6 +3268,21 @@
           "guests": {
             "type": "integer",
             "format": "int32"
+          },
+          "homeAddress": {
+            "type": "string",
+            "description": "Permanent home address"
+          },
+          "idPhoto": {
+            "type": "string",
+            "description": "Photo of NID / passport / driving licence: base64 or a `data:image/...;base64,` URL (max 5 MB)"
+          },
+          "otherAdults": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the other adults staying (children can be left out)"
           },
           "propertyId": {
             "type": "string",
@@ -3249,6 +3350,28 @@
           "totalAmount": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "BookingTerms": {
+        "type": "object",
+        "required": [
+          "text",
+          "keepIdDaysAfterStay",
+          "keepIdDaysIfCancelled"
+        ],
+        "properties": {
+          "keepIdDaysAfterStay": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "keepIdDaysIfCancelled": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "text": {
+            "type": "string",
+            "description": "The statement guests tick (saved word-for-word with each request)"
           }
         }
       },
@@ -3758,6 +3881,53 @@
           "totalAmount": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "GuestDetailsDto": {
+        "type": "object",
+        "required": [
+          "homeAddress",
+          "emergencyName",
+          "emergencyPhone",
+          "otherAdults",
+          "termsText",
+          "termsAcceptedAt",
+          "hasIdPhoto"
+        ],
+        "properties": {
+          "emergencyName": {
+            "type": "string"
+          },
+          "emergencyPhone": {
+            "type": "string"
+          },
+          "hasIdPhoto": {
+            "type": "boolean",
+            "description": "The photo itself is at `GET /api/admin/bookings/{id}/id-photo`"
+          },
+          "homeAddress": {
+            "type": "string"
+          },
+          "idPhotoPurgedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "otherAdults": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "termsAcceptedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "termsText": {
+            "type": "string"
           }
         }
       },

@@ -1,8 +1,8 @@
 //! Admin: dashboard, settings, reviews, audit log, users.
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::Json;
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use super::admin_bookings::BookingListItem;
 use super::util::{self, ApiJson, Errors};
-use crate::auth::{hash_password, AdminUser};
-use crate::dates::{add_days, today_in, DEFAULT_TZ};
+use crate::auth::{AdminUser, hash_password};
+use crate::dates::{DEFAULT_TZ, add_days, today_in};
 use crate::error::{AppError, AppResult};
 use crate::security::audit;
 use crate::state::AppState;
@@ -39,17 +39,24 @@ pub struct Dashboard {
     pub last_calendar_sync: Option<DateTime<Utc>>,
 }
 
-
 #[utoipa::path(get, path = "/api/admin/dashboard", tag = "admin", responses((status = 200, body = Dashboard)))]
 pub async fn dashboard(State(s): State<AppState>, _u: AdminUser) -> AppResult<Json<Dashboard>> {
     let p = &s.pool;
     let today = today_in(DEFAULT_TZ, Utc::now());
     let week = add_days(today, 7);
     let month_start = NaiveDate::from_ymd_opt(today.year(), today.month(), 1).unwrap();
-    let next_month = if today.month() == 12 { NaiveDate::from_ymd_opt(today.year() + 1, 1, 1) } else { NaiveDate::from_ymd_opt(today.year(), today.month() + 1, 1) }.unwrap();
+    let next_month = if today.month() == 12 {
+        NaiveDate::from_ymd_opt(today.year() + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(today.year(), today.month() + 1, 1)
+    }
+    .unwrap();
 
-    let (total_properties, active_properties): (i64, i64) =
-        sqlx::query_as("SELECT count(*), count(*) FILTER (WHERE status = 'ACTIVE') FROM properties").fetch_one(p).await?;
+    let (total_properties, active_properties): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE status = 'ACTIVE') FROM properties",
+    )
+    .fetch_one(p)
+    .await?;
     let (total_bookings, pending_requests, confirmed_upcoming): (i64, i64, i64) = sqlx::query_as(
         "SELECT count(*) FILTER (WHERE status <> 'CANCELLED'), count(*) FILTER (WHERE status = 'PENDING'),
                 count(*) FILTER (WHERE status = 'CONFIRMED' AND check_out >= $1) FROM bookings",
@@ -112,7 +119,11 @@ pub async fn dashboard(State(s): State<AppState>, _u: AdminUser) -> AppResult<Js
     .fetch_one(p)
     .await?;
     let capacity = active_properties * (next_month - month_start).num_days();
-    let occupancy_rate = if capacity > 0 { occupied as f64 / capacity as f64 } else { 0.0 };
+    let occupancy_rate = if capacity > 0 {
+        occupied as f64 / capacity as f64
+    } else {
+        0.0
+    };
 
     let (calendars_with_errors, stale_calendars, last_calendar_sync): (i64, i64, Option<DateTime<Utc>>) = sqlx::query_as(
         "SELECT count(*) FILTER (WHERE last_error IS NOT NULL), count(*) FILTER (WHERE last_success_at IS NULL OR last_success_at < now() - interval '6 hours'),
@@ -155,7 +166,10 @@ pub struct SettingsDto {
 }
 
 #[utoipa::path(get, path = "/api/admin/settings", tag = "admin", responses((status = 200, body = SettingsDto)))]
-pub async fn get_settings(State(s): State<AppState>, _u: AdminUser) -> AppResult<Json<SettingsDto>> {
+pub async fn get_settings(
+    State(s): State<AppState>,
+    _u: AdminUser,
+) -> AppResult<Json<SettingsDto>> {
     Ok(Json(
         sqlx::query_as("SELECT business_name, phone, whatsapp, email, address, facebook_url, instagram_url, notification_email FROM site_settings WHERE id = 1")
             .fetch_one(&s.pool)
@@ -165,14 +179,20 @@ pub async fn get_settings(State(s): State<AppState>, _u: AdminUser) -> AppResult
 
 fn https_or_empty(e: &mut Errors, field: &str, v: &str) -> String {
     let v = util::clean(v);
-    if !v.is_empty() && (!v.starts_with("https://") || url::Url::parse(&v).is_err() || v.len() > 300) {
+    if !v.is_empty()
+        && (!v.starts_with("https://") || url::Url::parse(&v).is_err() || v.len() > 300)
+    {
         e.add(field, "Enter a full https:// link");
     }
     v
 }
 
 #[utoipa::path(put, path = "/api/admin/settings", tag = "admin", request_body = SettingsDto, responses((status = 200, body = SettingsDto)))]
-pub async fn put_settings(State(s): State<AppState>, u: AdminUser, ApiJson(b): ApiJson<SettingsDto>) -> AppResult<Json<SettingsDto>> {
+pub async fn put_settings(
+    State(s): State<AppState>,
+    u: AdminUser,
+    ApiJson(b): ApiJson<SettingsDto>,
+) -> AppResult<Json<SettingsDto>> {
     u.require_admin()?;
     let mut e = Errors::default();
     let business_name = util::text(&mut e, "businessName", &b.business_name, 1, 100);
@@ -181,8 +201,16 @@ pub async fn put_settings(State(s): State<AppState>, u: AdminUser, ApiJson(b): A
     if whatsapp.len() > 20 {
         e.add("whatsapp", "Too long");
     }
-    let email = if b.email.trim().is_empty() { String::new() } else { util::email(&mut e, "email", &b.email) };
-    let notification_email = if b.notification_email.trim().is_empty() { String::new() } else { util::email(&mut e, "notificationEmail", &b.notification_email) };
+    let email = if b.email.trim().is_empty() {
+        String::new()
+    } else {
+        util::email(&mut e, "email", &b.email)
+    };
+    let notification_email = if b.notification_email.trim().is_empty() {
+        String::new()
+    } else {
+        util::email(&mut e, "notificationEmail", &b.notification_email)
+    };
     let address = util::text(&mut e, "address", &b.address, 0, 300);
     let facebook_url = https_or_empty(&mut e, "facebookUrl", &b.facebook_url);
     let instagram_url = https_or_empty(&mut e, "instagramUrl", &b.instagram_url);
@@ -194,7 +222,16 @@ pub async fn put_settings(State(s): State<AppState>, u: AdminUser, ApiJson(b): A
     .bind(business_name).bind(phone).bind(whatsapp).bind(email).bind(address).bind(facebook_url).bind(instagram_url).bind(notification_email)
     .fetch_one(&s.pool)
     .await?;
-    audit(&s.pool, Some(u.id), "settings.updated", "SiteSettings", Some("1".into()), None, None).await;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "settings.updated",
+        "SiteSettings",
+        Some("1".into()),
+        None,
+        None,
+    )
+    .await;
     Ok(Json(r))
 }
 
@@ -215,7 +252,10 @@ pub struct AdminReview {
 }
 
 #[utoipa::path(get, path = "/api/admin/reviews", tag = "admin", responses((status = 200, body = Vec<AdminReview>)))]
-pub async fn list_reviews(State(s): State<AppState>, _u: AdminUser) -> AppResult<Json<Vec<AdminReview>>> {
+pub async fn list_reviews(
+    State(s): State<AppState>,
+    _u: AdminUser,
+) -> AppResult<Json<Vec<AdminReview>>> {
     Ok(Json(
         sqlx::query_as(
             "SELECT r.id, r.property_id, p.name AS property_name, r.guest_name, r.guest_origin, r.rating, r.comment, r.is_published, r.created_at
@@ -239,7 +279,11 @@ pub struct ReviewBody {
 
 /// Add a genuine guest review (e.g. copied with permission). Only published reviews are shown.
 #[utoipa::path(post, path = "/api/admin/reviews", tag = "admin", request_body = ReviewBody, responses((status = 201)))]
-pub async fn create_review(State(s): State<AppState>, u: AdminUser, ApiJson(b): ApiJson<ReviewBody>) -> AppResult<StatusCode> {
+pub async fn create_review(
+    State(s): State<AppState>,
+    u: AdminUser,
+    ApiJson(b): ApiJson<ReviewBody>,
+) -> AppResult<StatusCode> {
     let mut e = Errors::default();
     let name = util::text(&mut e, "guestName", &b.guest_name, 2, 80);
     let origin = util::opt_text(&mut e, "guestOrigin", &b.guest_origin, 80);
@@ -250,7 +294,16 @@ pub async fn create_review(State(s): State<AppState>, u: AdminUser, ApiJson(b): 
         .bind(b.property_id).bind(name).bind(origin).bind(b.rating).bind(comment).bind(b.is_published)
         .execute(&s.pool)
         .await?;
-    audit(&s.pool, Some(u.id), "review.created", "Review", None, None, None).await;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "review.created",
+        "Review",
+        None,
+        None,
+        None,
+    )
+    .await;
     Ok(StatusCode::CREATED)
 }
 
@@ -261,15 +314,40 @@ pub struct ReviewPatch {
 }
 
 #[utoipa::path(patch, path = "/api/admin/reviews/{id}", tag = "admin", params(("id" = Uuid, Path)), request_body = ReviewPatch, responses((status = 204)))]
-pub async fn update_review(State(s): State<AppState>, _u: AdminUser, Path(id): Path<Uuid>, ApiJson(b): ApiJson<ReviewPatch>) -> AppResult<StatusCode> {
-    sqlx::query("UPDATE reviews SET is_published = $2 WHERE id = $1").bind(id).bind(b.is_published).execute(&s.pool).await?;
+pub async fn update_review(
+    State(s): State<AppState>,
+    _u: AdminUser,
+    Path(id): Path<Uuid>,
+    ApiJson(b): ApiJson<ReviewPatch>,
+) -> AppResult<StatusCode> {
+    sqlx::query("UPDATE reviews SET is_published = $2 WHERE id = $1")
+        .bind(id)
+        .bind(b.is_published)
+        .execute(&s.pool)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(delete, path = "/api/admin/reviews/{id}", tag = "admin", params(("id" = Uuid, Path)), responses((status = 204)))]
-pub async fn delete_review(State(s): State<AppState>, u: AdminUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
-    sqlx::query("DELETE FROM reviews WHERE id = $1").bind(id).execute(&s.pool).await?;
-    audit(&s.pool, Some(u.id), "review.deleted", "Review", Some(id.to_string()), None, None).await;
+pub async fn delete_review(
+    State(s): State<AppState>,
+    u: AdminUser,
+    Path(id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    sqlx::query("DELETE FROM reviews WHERE id = $1")
+        .bind(id)
+        .execute(&s.pool)
+        .await?;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "review.deleted",
+        "Review",
+        Some(id.to_string()),
+        None,
+        None,
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -296,7 +374,11 @@ pub struct AuditQuery {
 }
 
 #[utoipa::path(get, path = "/api/admin/audit-logs", tag = "admin", params(AuditQuery), responses((status = 200, body = Vec<AuditDto>)))]
-pub async fn audit_logs(State(s): State<AppState>, u: AdminUser, Query(q): Query<AuditQuery>) -> AppResult<Json<Vec<AuditDto>>> {
+pub async fn audit_logs(
+    State(s): State<AppState>,
+    u: AdminUser,
+    Query(q): Query<AuditQuery>,
+) -> AppResult<Json<Vec<AuditDto>>> {
     u.require_admin()?;
     Ok(Json(
         sqlx::query_as(
@@ -327,7 +409,13 @@ pub struct UserDto {
 #[utoipa::path(get, path = "/api/admin/users", tag = "admin", responses((status = 200, body = Vec<UserDto>)))]
 pub async fn list_users(State(s): State<AppState>, u: AdminUser) -> AppResult<Json<Vec<UserDto>>> {
     u.require_admin()?;
-    Ok(Json(sqlx::query_as("SELECT id, email, name, role, is_active, last_login_at FROM users ORDER BY created_at").fetch_all(&s.pool).await?))
+    Ok(Json(
+        sqlx::query_as(
+            "SELECT id, email, name, role, is_active, last_login_at FROM users ORDER BY created_at",
+        )
+        .fetch_all(&s.pool)
+        .await?,
+    ))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -340,7 +428,11 @@ pub struct UserBody {
 }
 
 #[utoipa::path(post, path = "/api/admin/users", tag = "admin", request_body = UserBody, responses((status = 201, body = UserDto)))]
-pub async fn create_user(State(s): State<AppState>, u: AdminUser, ApiJson(b): ApiJson<UserBody>) -> AppResult<(StatusCode, Json<UserDto>)> {
+pub async fn create_user(
+    State(s): State<AppState>,
+    u: AdminUser,
+    ApiJson(b): ApiJson<UserBody>,
+) -> AppResult<(StatusCode, Json<UserDto>)> {
     u.require_admin()?;
     let mut e = Errors::default();
     let email = util::email(&mut e, "email", &b.email);
@@ -362,7 +454,16 @@ pub async fn create_user(State(s): State<AppState>, u: AdminUser, ApiJson(b): Ap
     .bind(hash)
     .fetch_one(&s.pool)
     .await?;
-    audit(&s.pool, Some(u.id), "user.created", "User", Some(user.id.to_string()), Some(serde_json::json!({"role": b.role})), None).await;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "user.created",
+        "User",
+        Some(user.id.to_string()),
+        Some(serde_json::json!({"role": b.role})),
+        None,
+    )
+    .await;
     Ok((StatusCode::CREATED, Json(user)))
 }
 
@@ -374,20 +475,43 @@ pub struct UserPatch {
 }
 
 #[utoipa::path(patch, path = "/api/admin/users/{id}", tag = "admin", params(("id" = Uuid, Path)), request_body = UserPatch, responses((status = 204)))]
-pub async fn update_user(State(s): State<AppState>, u: AdminUser, Path(id): Path<Uuid>, ApiJson(b): ApiJson<UserPatch>) -> AppResult<StatusCode> {
+pub async fn update_user(
+    State(s): State<AppState>,
+    u: AdminUser,
+    Path(id): Path<Uuid>,
+    ApiJson(b): ApiJson<UserPatch>,
+) -> AppResult<StatusCode> {
     u.require_admin()?;
-    if id == u.id && (b.is_active == Some(false) || b.role.as_deref().is_some_and(|r| r != "ADMIN")) {
-        return Err(AppError::bad_request("You cannot deactivate or demote yourself"));
+    if id == u.id && (b.is_active == Some(false) || b.role.as_deref().is_some_and(|r| r != "ADMIN"))
+    {
+        return Err(AppError::bad_request(
+            "You cannot deactivate or demote yourself",
+        ));
     }
-    if b.role.as_deref().is_some_and(|r| !["ADMIN", "STAFF"].contains(&r)) {
+    if b.role
+        .as_deref()
+        .is_some_and(|r| !["ADMIN", "STAFF"].contains(&r))
+    {
         return Err(AppError::bad_request("Invalid role"));
     }
     let mut tx = s.pool.begin().await?;
     sqlx::query("UPDATE users SET is_active = COALESCE($2, is_active), role = COALESCE($3, role) WHERE id = $1").bind(id).bind(b.is_active).bind(&b.role).execute(&mut *tx).await?;
     if b.is_active == Some(false) {
-        sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(id).execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM sessions WHERE user_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
     }
     tx.commit().await?;
-    audit(&s.pool, Some(u.id), "user.updated", "User", Some(id.to_string()), Some(serde_json::json!({"isActive": b.is_active, "role": b.role})), None).await;
+    audit(
+        &s.pool,
+        Some(u.id),
+        "user.updated",
+        "User",
+        Some(id.to_string()),
+        Some(serde_json::json!({"isActive": b.is_active, "role": b.role})),
+        None,
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
