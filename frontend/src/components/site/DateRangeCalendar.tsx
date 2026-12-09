@@ -160,9 +160,13 @@ export function DateRangeCalendar({
         })}
       </div>
       <div className="mt-3 flex items-center justify-between text-xs text-slate">
-        <span className="flex items-center gap-2">
-          <span className="line-through decoration-brand/60">12</span> unavailable
-        </span>
+        {unavailable.length > 0 ? (
+          <span className="flex items-center gap-2">
+            <span className="line-through decoration-brand/60">12</span> unavailable
+          </span>
+        ) : (
+          <span />
+        )}
         {(checkIn || checkOut) && (
           <button type="button" className="font-semibold text-charcoal underline" onClick={() => onChange(null, null)}>
             Clear dates

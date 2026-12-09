@@ -1,90 +1,192 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { CalendarDays, Search, Users } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CalendarDays, Minus, Plus, Search, Users } from "lucide-react";
+import { formatDate, type ISODate } from "@/lib/dates";
+import { DateRangeCalendar } from "./DateRangeCalendar";
+
+const MAX_GUESTS = 10;
 
 function todayLocal(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date());
-}
-function plusDays(iso: string, n: number) {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(
+    new Date(),
+  );
 }
 
-export function SearchBar({ initial, compact }: { initial?: { checkIn?: string; checkOut?: string; guests?: number }; compact?: boolean }) {
+export function SearchBar({
+  initial,
+  compact,
+}: {
+  initial?: { checkIn?: string; checkOut?: string; guests?: number };
+  compact?: boolean;
+}) {
   const router = useRouter();
   const today = todayLocal();
-  const [checkIn, setCheckIn] = useState(initial?.checkIn ?? "");
-  const [checkOut, setCheckOut] = useState(initial?.checkOut ?? "");
+  const [checkIn, setCheckIn] = useState<ISODate | null>(
+    initial?.checkIn ?? null,
+  );
+  const [checkOut, setCheckOut] = useState<ISODate | null>(
+    initial?.checkOut ?? null,
+  );
   const [guests, setGuests] = useState(initial?.guests ?? 2);
+  const [calOpen, setCalOpen] = useState(false);
   const [error, setError] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+
+  // Close the calendar on a click outside the search bar or on Escape.
+  useEffect(() => {
+    if (!calOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node))
+        setCalOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setCalOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [calOpen]);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if ((checkIn && !checkOut) || (!checkIn && checkOut)) return setError("Choose both check-in and check-out");
-    if (checkIn && checkOut <= checkIn) return setError("Check-out must be after check-in");
+    if ((checkIn && !checkOut) || (!checkIn && checkOut)) {
+      setCalOpen(true);
+      return setError("Choose both check-in and check-out");
+    }
     setError("");
+    setCalOpen(false);
     const q = new URLSearchParams();
-    if (checkIn) q.set("checkIn", checkIn);
-    if (checkOut) q.set("checkOut", checkOut);
-    if (guests) q.set("guests", String(guests));
+    if (checkIn && checkOut) {
+      q.set("checkIn", checkIn);
+      q.set("checkOut", checkOut);
+    }
+    q.set("guests", String(guests));
     router.push(`/properties?${q.toString()}`);
   }
 
+  const show = (d: ISODate | null) =>
+    d ? formatDate(d, { day: "numeric", month: "short" }) : "Add date";
+  const cell =
+    "flex min-w-0 items-center gap-3 rounded-2xl px-4 py-2.5 md:px-3 text-left transition-colors hover:bg-ivory md:rounded-full";
+  const label =
+    "block text-[11px] font-bold uppercase tracking-wider text-slate";
+
   return (
-    <form onSubmit={submit} role="search" aria-label="Search apartments" className={`card grid gap-2 p-2 ${compact ? "md:grid-cols-[1fr_1fr_.8fr_auto]" : "md:grid-cols-[1fr_1fr_.8fr_auto] md:rounded-full"}`}>
-      <label className="flex items-center gap-3 rounded-2xl px-4 py-2.5 hover:bg-ivory md:rounded-full">
-        <CalendarDays className="size-5 shrink-0 text-brand" aria-hidden />
-        <span className="flex w-full flex-col">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate">Check-in</span>
-          <input
-            type="date"
-            min={today}
-            value={checkIn}
-            onChange={(e) => {
-              setCheckIn(e.target.value);
-              if (!checkOut || checkOut <= e.target.value) setCheckOut(e.target.value ? plusDays(e.target.value, 1) : "");
+    <div ref={box}>
+      <form
+        onSubmit={submit}
+        role="search"
+        aria-label="Search apartments"
+        className={`card relative grid gap-1 p-2 ${compact ? "md:grid-cols-[1fr_1fr_auto_auto]" : "md:grid-cols-[1fr_1fr_auto_auto] md:rounded-full"}`}
+      >
+        {(["in", "out"] as const).map((which) => {
+          const value = which === "in" ? checkIn : checkOut;
+          return (
+            <button
+              key={which}
+              type="button"
+              onClick={() => setCalOpen((o) => !o || which === "out")}
+              aria-expanded={calOpen}
+              aria-haspopup="dialog"
+              className={`${cell} ${calOpen && (which === "in" ? !checkIn || !!checkOut : !!checkIn && !checkOut) ? "bg-ivory" : ""}`}
+            >
+              <CalendarDays
+                className="size-5 shrink-0 text-brand"
+                aria-hidden
+              />
+              <span className="min-w-0">
+                <span className={label}>
+                  {which === "in" ? "Check-in" : "Check-out"}
+                </span>
+                <span
+                  className={`block truncate text-sm font-semibold ${value ? "text-charcoal" : "text-charcoal/50"}`}
+                >
+                  {show(value)}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+
+        <div className={`${cell} justify-between hover:bg-transparent`}>
+          <span className="flex items-center gap-3 md:hidden">
+            <Users className="size-5 shrink-0 text-brand" aria-hidden />
+            <span className={label} id="sb-guests">
+              Guests
+            </span>
+          </span>
+          <span className="flex shrink-0 flex-col items-start gap-0.5 md:flex">
+            <span className={`${label} hidden md:block`} aria-hidden>
+              Guests
+            </span>
+            <span
+              className="flex shrink-0 items-center gap-2"
+              role="group"
+              aria-labelledby="sb-guests"
+            >
+              <button
+                type="button"
+                onClick={() => setGuests((g) => Math.max(1, g - 1))}
+                disabled={guests <= 1}
+                className="grid size-8 place-items-center rounded-full border border-line hover:border-charcoal disabled:opacity-30"
+                aria-label="Fewer guests"
+              >
+                <Minus className="size-3.5" />
+              </button>
+              <span
+                className="w-5 text-center text-sm font-bold"
+                aria-live="polite"
+                aria-label={`${guests} guest${guests > 1 ? "s" : ""}`}
+              >
+                {guests}
+              </span>
+              <button
+                type="button"
+                onClick={() => setGuests((g) => Math.min(MAX_GUESTS, g + 1))}
+                disabled={guests >= MAX_GUESTS}
+                className="grid size-8 place-items-center rounded-full border border-line hover:border-charcoal disabled:opacity-30"
+                aria-label="More guests"
+              >
+                <Plus className="size-3.5" />
+              </button>
+            </span>
+          </span>
+        </div>
+
+        <button
+          type="submit"
+          className={`btn btn-primary min-h-12 md:px-7 ${compact ? "" : "md:rounded-full"}`}
+        >
+          <Search className="size-4" aria-hidden /> Search
+        </button>
+      </form>
+      {calOpen && (
+        <div role="dialog" aria-label="Choose dates" className="card mt-3 p-5">
+          <DateRangeCalendar
+            today={today}
+            unavailable={[]}
+            checkIn={checkIn}
+            checkOut={checkOut}
+            minNights={1}
+            maxNights={90}
+            onChange={(a, b) => {
+              setCheckIn(a);
+              setCheckOut(b);
+              setError("");
+              if (a && b) setCalOpen(false);
             }}
-            className="w-full bg-transparent text-sm font-semibold outline-none"
           />
-        </span>
-      </label>
-      <label className="flex items-center gap-3 rounded-2xl px-4 py-2.5 hover:bg-ivory md:rounded-full">
-        <CalendarDays className="size-5 shrink-0 text-brand" aria-hidden />
-        <span className="flex w-full flex-col">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate">Check-out</span>
-          <input
-            type="date"
-            min={checkIn ? plusDays(checkIn, 1) : plusDays(today, 1)}
-            value={checkOut}
-            onChange={(e) => setCheckOut(e.target.value)}
-            className="w-full bg-transparent text-sm font-semibold outline-none"
-          />
-        </span>
-      </label>
-      <label className="flex items-center gap-3 rounded-2xl px-4 py-2.5 hover:bg-ivory md:rounded-full">
-        <Users className="size-5 shrink-0 text-brand" aria-hidden />
-        <span className="flex w-full flex-col">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate">Guests</span>
-          <select value={guests} onChange={(e) => setGuests(Number(e.target.value))} className="w-full bg-transparent text-sm font-semibold outline-none">
-            {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={n}>
-                {n} guest{n > 1 ? "s" : ""}
-              </option>
-            ))}
-          </select>
-        </span>
-      </label>
-      <button type="submit" className="btn btn-primary h-full min-h-12 md:px-7">
-        <Search className="size-4" aria-hidden /> Search
-      </button>
+        </div>
+      )}
+
       {error && (
-        <p role="alert" className="px-4 pb-1 text-sm text-brand md:col-span-4">
+        <p role="alert" className="mt-2 px-4 text-sm text-brand">
           {error}
         </p>
       )}
-    </form>
+    </div>
   );
 }
