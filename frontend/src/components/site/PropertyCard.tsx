@@ -5,6 +5,17 @@ import { formatBDT } from "@/lib/pricing";
 import { AmenityIcon } from "../icons";
 import { PropertyPhoto } from "./PropertyPhoto";
 
+/** Card-length location: drop house/road numbers and the country ("Sector 10, Uttara, Dhaka"). */
+function shortLocation(p: PublicProperty) {
+  const parts = (p.approxLocation || "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter((x) => x && !/^(house|road|flat|apt|apartment|plot|block)\b/i.test(x) && !/^bangladesh$/i.test(x));
+  return parts.length ? parts.slice(-3).join(", ") : [p.area, p.city].filter(Boolean).join(", ");
+}
+
+const MAX_AMENITIES = 4;
+
 export function PropertyCard({
   p,
   available,
@@ -37,28 +48,36 @@ export function PropertyCard({
         </div>
       </Link>
       <div className="p-5">
-        <p className="flex items-center gap-1 text-xs text-slate">
-          <MapPin className="size-3.5" aria-hidden /> {p.approxLocation || `${p.area}, ${p.city}`}
+        <p className="flex min-w-0 items-center gap-1 text-xs font-medium uppercase tracking-wide text-slate">
+          <MapPin className="size-3.5 shrink-0 text-brand" aria-hidden /> <span className="truncate">{shortLocation(p)}</span>
         </p>
-        <h3 className="mt-1 text-lg font-bold leading-snug">
+        <h3 className="mt-1.5 text-lg font-bold leading-snug">
           <Link href={href} className="hover:text-brand">
             {p.name}
           </Link>
         </h3>
-        <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-charcoal/80">
-          <li className="flex items-center gap-1.5"><BedDouble className="size-4 text-slate" aria-hidden />{p.bedrooms} bedroom{p.bedrooms === 1 ? "" : "s"}</li>
-          <li className="flex items-center gap-1.5"><Bath className="size-4 text-slate" aria-hidden />{p.bathrooms} bath{p.bathrooms === 1 ? "" : "s"}</li>
-          <li className="flex items-center gap-1.5"><Users className="size-4 text-slate" aria-hidden />Up to {p.maxGuests}</li>
-          {p.sizeSqft ? <li className="flex items-center gap-1.5"><Ruler className="size-4 text-slate" aria-hidden />{p.sizeSqft.toLocaleString("en-US")} sq ft</li> : null}
-        </ul>
+        <dl className={`mt-4 grid ${p.sizeSqft ? "grid-cols-4" : "grid-cols-3"} divide-x divide-line rounded-2xl bg-ivory px-1 py-2.5 text-center`}>
+          {[
+            { icon: BedDouble, value: p.bedrooms, label: p.bedrooms === 1 ? "Bedroom" : "Bedrooms" },
+            { icon: Bath, value: p.bathrooms, label: p.bathrooms === 1 ? "Bath" : "Baths" },
+            { icon: Users, value: p.maxGuests, label: "Guests" },
+            ...(p.sizeSqft ? [{ icon: Ruler, value: p.sizeSqft.toLocaleString("en-US"), label: "Sq ft" }] : []),
+          ].map(({ icon: Icon, value, label }) => (
+            <div key={label} className="flex min-w-0 flex-col items-center gap-0.5 px-0.5">
+              <Icon className="size-4 text-slate" aria-hidden />
+              <dt className="order-last text-[10.5px] leading-tight tracking-tight text-slate">{label}</dt>
+              <dd className="text-sm font-bold leading-tight">{value}</dd>
+            </div>
+          ))}
+        </dl>
         {p.amenities.length > 0 && (
-          <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Amenities">
-            {p.amenities.slice(0, 5).map((amenity) => (
-              <li key={amenity.id} className="badge bg-ivory text-charcoal/80" title={amenity.name}>
-                <AmenityIcon name={amenity.icon} className="size-3.5" /> {amenity.name}
+          <ul className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-charcoal/75" aria-label="Amenities">
+            {p.amenities.slice(0, MAX_AMENITIES).map((amenity) => (
+              <li key={amenity.id} className="flex items-center gap-1" title={amenity.name}>
+                <AmenityIcon name={amenity.icon} className="size-3.5 text-slate" /> {amenity.name}
               </li>
             ))}
-            {p.amenities.length > 5 && <li className="badge bg-ivory text-slate">+{p.amenities.length - 5}</li>}
+            {p.amenities.length > MAX_AMENITIES && <li className="font-semibold text-slate">+{p.amenities.length - MAX_AMENITIES} more</li>}
           </ul>
         )}
         <div className="mt-5 flex items-end justify-between gap-3 border-t border-line pt-4">
