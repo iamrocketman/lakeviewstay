@@ -115,7 +115,7 @@ pub struct Counts {
     pub pending_approval: i64,
     /// Guest payments waiting for verification
     pub payments_to_verify: i64,
-    /// Confirmed stays starting within 3 days (or in progress) with a balance still due
+    /// Confirmed stays starting within 7 days (or in progress) with a balance still due (same list as /admin/checkins)
     pub balances_due: i64,
     /// Newest request time, so an open page can tell a new one arrived
     pub latest_request_at: Option<DateTime<Utc>>,
@@ -137,7 +137,7 @@ pub async fn counts(State(s): State<AppState>, _u: AdminUser) -> AppResult<Json<
           WHERE b.status = 'CONFIRMED' AND b.check_in <= $1 AND b.check_out >= $2
             AND b.total_amount > (SELECT COALESCE(sum(pm.amount), 0) FROM payments pm WHERE pm.booking_id = b.id AND pm.review = 'VERIFIED')",
     )
-    .bind(add_days(today, 3))
+    .bind(add_days(today, 7))
     .bind(today)
     .fetch_one(&s.pool)
     .await?;

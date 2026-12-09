@@ -681,6 +681,28 @@ async fn own_bookings_details_and_cancel_rules(pool: PgPool) {
             .unwrap();
     assert_eq!(status, "PENDING_APPROVAL");
 
+    // once approved, the owner can open the payment page from their account (no link secret);
+    // another signed-in guest cannot
+    sqlx::query("UPDATE bookings SET status = 'AWAITING_PAYMENT', payment_expires_at = now() + interval '6 hours' WHERE reference = 'LS-AAAAPEND'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let r = call(&app, Method::GET, "/api/pay/LS-AAAAPEND", None, Some(&anna)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text());
+    assert_eq!(r.json()["status"], "AWAITING_PAYMENT");
+    assert_eq!(
+        call(&app, Method::GET, "/api/pay/LS-AAAAPEND", None, Some(&bob))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&app, Method::GET, "/api/pay/LS-AAAAPEND", None, None)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+
     // confirmed bookings can't be cancelled online; pending ones can, once
     let r = call(
         &app,

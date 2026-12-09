@@ -1539,7 +1539,7 @@ export interface components {
         Counts: {
             /**
              * Format: int64
-             * @description Confirmed stays starting within 3 days (or in progress) with a balance still due
+             * @description Confirmed stays starting within 7 days (or in progress) with a balance still due (same list as /admin/checkins)
              */
             balancesDue: number;
             /**

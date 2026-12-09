@@ -189,7 +189,11 @@ fn layout_rows_button(
         esc(button)
     );
     let html = html.replacen("</table>", &btn, 1);
-    let text = text.replacen("\n\n", &format!("\n\n{button}: {link}\n\n"), 2);
+    // Link once, just before the footer (the last paragraph).
+    let text = match text.rfind("\n\n") {
+        Some(i) => format!("{}\n\n{button}: {link}{}", &text[..i], &text[i..]),
+        None => format!("{text}\n\n{button}: {link}"),
+    };
     (html, text)
 }
 
